@@ -1,0 +1,43 @@
+name: HERO4 Windows-Diagnose v0.4
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experimental/windows-uvc-v0.4']
+    tags: ['windows-diagnose-v0.4']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile x64 and test without using a camera
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          call tools\windows-probe\build.cmd
+          if errorlevel 1 exit /b 1
+          dumpbin /dependents tools\windows-probe\HERO4-Test.exe
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = 'HERO4-Windows-Diagnose-v0.4'
+          mkdir $name
+          Copy-Item tools/windows-probe/HERO4-Test.exe,tools/windows-probe/README.txt,LICENSE $name
+          mkdir "$name/src"
+          Copy-Item tools/windows-probe/probe.cpp,tools/windows-probe/video.h,tools/windows-probe/build.cmd "$name/src"
+          $hash = (Get-FileHash "$name/HERO4-Test.exe").Hash.ToLowerInvariant()
+          "$hash  HERO4-Test.exe" | Set-Content "$name/SHA256SUMS.txt" -Encoding ascii
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          $hash = (Get-FileHash "$name.zip").Hash.ToLowerInvariant()
+          "$hash  $name.zip" | Set-Content "$name.zip.sha256" -Encoding ascii
+          Get-Content "$name.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HERO4-Windows-Diagnose-v0.4
+          path: HERO4-Windows-Diagnose-v0.4.zip*
+          if-no-files-found: error
