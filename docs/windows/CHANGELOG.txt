@@ -1,0 +1,14 @@
+HERO4-Windows-Webcam-Experimental-v0.2
+Basis hero4-webcam v1.3.0 · e6d150e89ec5a069451604de5a699010dccc0b67
+
+• src/h4cam/h4cam.c enthält eine lokale, gepackte UVC-1.1-Processing-Unit.
+  Das neue Feld bmVideoStandards hat den Wert 0. Die Länge folgt aus sizeof.
+  BUILD_BUG_ON erzwingt beim Kompilieren 12 Byte.
+• Der bestehende Serializer berechnet die Längen für FS und HS neu.
+  VideoControl wächst von 51 auf 52 Byte, die Konfiguration mit Mikrofon
+  von 379 auf 380 Byte. VideoStreaming bleibt bei 108 Byte.
+• Nur h4cam.ko wird ersetzt. H.264, Auflösungen, Bildrate, UAC1, CDC ECM,
+  Endpunkte, Nutzerprogramme, Sensorsteuerung und Startskripte bleiben gleich.
+  Kein Firmware-Update, keine Bootloader- oder Flash-Änderung.
+• Neue Build- und Vergleichstests für die experimentelle Version.
+  Der Hardwaretest unter Windows 11 steht aus.

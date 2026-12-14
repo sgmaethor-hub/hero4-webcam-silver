@@ -1,3 +1,7 @@
+> **HERO4 Silver · Windows 11 · Experimental v0.2**
+> [Anleitung für den SD-Kartentest](docs/windows/README.txt) · [Technik und Prüfergebnisse](docs/windows/Technik.txt)
+> Bei bereits modifizierter Firmware 5.00 und installiertem v1.3.0 nur `h4/h4cam.ko` ersetzen. Die folgende originale Anleitung zum Flashen gilt für diesen Test nicht. Der Windows-Test steht noch aus.
+
 # hero4-webcam
 
 Turn a **GoPro HERO4 Black** into a plug-and-play USB webcam, with no HDMI capture card and no app on the computer.

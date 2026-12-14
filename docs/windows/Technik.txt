@@ -1,0 +1,121 @@
+Technischer Bericht · HERO4-Windows-Webcam-Experimental-v0.2
+
+Befund
+Im Kernel evilwombat/linux-hero4, Stand
+f30fd5bf6d6c003e8d46836aa0747b22e27497e2, endet die gepackte Struktur
+uvc_processing_unit_descriptor in include/uapi/linux/usb/video.h
+(Zeilen 293–305) mit iProcessing. UVC_DT_PROCESSING_UNIT_SIZE(n)
+berechnet 9+n. Das entspricht bei zwei Kontrollbytes genau 11 Byte.
+h4cam.c kündigt bcdUVC 0x0110 an. Nach UVC 1.1, Processing Unit Descriptor,
+gehört hinter iProcessing ein Byte bmVideoStandards. Für die digitale
+Kamera ohne deklarierte analoge Standards bleibt die Bitmaske null.
+
+Das neue lokale Layout hat die Größe 10+2. Der bestehende Kernel-Header
+bleibt unberührt. FS und HS verwenden dieselbe uvc_control_cls-Liste.
+f_uvc.c summiert vor der Speicherreservierung die bLength-Werte, kopiert
+genau diese Bytes und setzt beide klassenspezifischen Gesamtlängen.
+drivers/usb/gadget/composite.c bestimmt in config_buf die Gesamtlänge
+aus den tatsächlich kopierten Bytes. Kein Längenwert ist im Treiber
+nachträglich von Hand erhöht worden.
+
+Ergebnis für das Gerät mit Mikrofon
+                             v1.3.0     v0.2
+Processing Unit              11         12
+VideoControl                 51         52 = 13 + 18 + 12 + 9
+VideoStreaming              108        108 = 14 + 28 + 30 + 30 + 6
+Konfiguration               379        380 = 0x017C
+PU neu, hexadezimal          0c 24 05 02 01 00 00 02 00 00 00 00
+
+ECM belegt 0/1, Video 2/3, UAC1 4/5. Mit Mikrofon entfällt der
+optionale VC-Statusendpunkt. Der VS-Bulk-Endpunkt auf Alt 0 bleibt
+0x83, mit 64 Byte FS und 512 Byte HS. Unveränderte Terminalkette
+1 → 2 → 3, VS bTerminalLink 3. H.264 Frame-Based, variable Größe,
+1920×1080 und 1280×720, Intervall 333667 × 100 ns. Kein weiterer
+Längenfehler in den geprüften VC- und VS-Blöcken festgestellt.
+
+Reproduzieren
+Repository https://github.com/sgmaethor-hub/hero4-webcam-silver
+Basis und Release https://github.com/victor-torres/hero4-webcam/releases/tag/v1.3.0
+Kernel https://github.com/evilwombat/linux-hero4/tree/f30fd5bf6d6c003e8d46836aa0747b22e27497e2
+Der genaue Quellstand im Paket steht in Quellcode/Commit.txt. Die
+Modulquellen und der Patch liegen dabei. Lizenz GPL-2.0, siehe LICENSE.txt.
+Unter Linux x86-64 mit Docker, Git, curl, unzip, binutils und Python 3
+im vollständigen Checkout des angegebenen Commits ausführen
+
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install pyelftools==0.32 unicorn==2.1.4
+    scripts/windows/build.sh
+
+Das Skript baut aus Git HEAD. Änderungen vor dem Build committen.
+Die ZIP-Datei und ihre Prüfsumme landen in dist/. Die Tests sind auf den
+isolierten v0.2-Unterschied festgelegt. Bei späteren Funktionsänderungen
+müssen die Vergleichskriterien bewusst angepasst werden.
+
+Ubuntu 14.04 amd64 im Container, Basis-Digest und Kernelcommit im Skript.
+Der erste Versuch mit dem ursprünglichen Dockerfile scheiterte am alten
+ESM-Zugang. Die Build-Kopie lässt dessen Paketquellen aus. Die signierten
+regulären Ubuntu-Archive bleiben aktiv. Kompilierung ohne Netzwerk im
+Container. Die ursprüngliche Build-Routine scripts/build_h4cam.sh benutzt
+ARCH=arm und CROSS_COMPILE=arm-linux-gnueabi-. Firmware-Kernel mit
+Sourcery CodeBench Lite 4.7.3, Release und Neubau mit Ubuntu/Linaro
+4.7.3-12ubuntu1. Kein vollständiger Firmware- oder Userspace-Build.
+
+Quellen der Firmware 5.00 zum Vergleich
+https://device-firmware.gp-static.com/13/HD4.02/camera_fw/05.00.00/UPDATE.zip
+https://device-firmware.gp-static.com/12/HD4.01/camera_fw/05.00.00/UPDATE.zip
+Die ZIP-Dateien unterscheiden sich. camera_firmware.bin, camera_loaders.bin
+und hd4_update.txt stimmen jeweils bytegenau überein. SHA-256 der Firmware
+f1be2cce699691cd1cd7754cad51b82fdb0c99c036a913bc11024454ec5e29c1
+Zum Nachbau reicht HD4.02. Geprüft werden der Originalhash, CRCs und die
+eingebettete Konfiguration aus Abschnitt 3. Deren SHA-256 lautet
+42e17557a10935f6af4e27d956ddcd9e49eb81d185005111585d50fd7bd6260a
+Der Build aktiviert USB_GADGET, USB_AMBARELLA, USB_ETH, MEDIA_SUPPORT,
+VIDEO_DEV und VIDEO_V4L2 als Module sowie MEDIA_CAMERA_SUPPORT. RNDIS und
+EEM bleiben aus. Die Firmware selbst bleibt unverändert.
+
+Validierung und Grenzen
+• Kontrollbuild von h4cam.ko und videodev.ko bytegleich zum Original.
+  Die neu gebaute videodev.ko wird nicht ausgeliefert.
+• ARMv7, ELF32 Little Endian, ET_REL, EABI5. Vermagic und Modulparameter
+  identisch. Der einzige Unterschied in den ladbaren Daten neben der
+  Build-ID ist das Längenbyte an .rodata+0x388. Das zusätzliche Nullbyte
+  belegt vorheriges Padding. ELF st_size wächst von 11 auf 12. Der
+  Maschinencode und seine Relokationen stimmen überein.
+• Kbuild warnt wie beim Kontrollbuild vor fehlender Module.symvers.
+  CONFIG_MODVERSIONS ist aus. Das leere depends-Feld belegt keine
+  Unabhängigkeit. Die 110 direkten Imports wurden gegen die Exporttabelle
+  im geprüften Kernelabbild und die Originalmodule aufgelöst. 81 im Kernel,
+  15 in videodev, 14 in libcomposite. h4_udc_preset_iso wird zusätzlich
+  dynamisch aus ambarella_udc_h4 bezogen. h4.sh lädt die Module in Folge.
+  Bei fehlgeschlagenem insmod kann das Skript auf g_ether zurückfallen.
+  Starke statische ABI-Indizien, keine Garantie für das Laden auf der Kamera.
+• Unicorn führt uvc_copy_descriptors aus beiden ARM-Modulen aus. Speicher-
+  zuweisung und memcpy sind nachgebildet. Geprüft werden Allokationsgrenzen,
+  zusammenhängende Kopien und Terminator. Interface-, String- und Endpunkt-
+  Zuweisungen sind modelliert. ECM- und UAC-Listen stammen aus dem Modul.
+  usb_gadget_config_buf und usb_descriptor_fillbuf aus der originalen
+  libcomposite.ko serialisieren die Testkonfiguration. Der reale Composite-
+  Pfad verwendet config_buf mit derselben Kopierroutine. Keine Busmessung.
+  Alle 35 Deskriptoren werden durchlaufen. Geändert sind ausschließlich
+  PU, VC-Gesamtlänge und Konfigurationslänge. Die vier Hexdateien unter
+  Pruefung sind Emulationsergebnisse. ELF.txt, Symbole.txt und Ergebnisse.txt
+  enthalten die einzelnen Nachweise.
+
+Separat zu prüfen, bewusst unverändert
+• Die Größenbegrenzung für Steuerdaten und die Nutzdatenkapazität im
+  UVC-Ereignis stimmen nicht überein. Die Kopierlängen in f_uvc.c und
+  uvc_v4l2.c sollten in einem eigenen Sicherheitsfix geprüft und begrenzt
+  werden. Der normale 34-Byte-Probe/Commit liegt innerhalb der Kapazität.
+  Bis dahin nur am eigenen vertrauenswürdigen Rechner testen.
+• h4uvc akzeptiert nur Probe/Commit an Interface 3. GET_MIN, GET_MAX und
+  GET_DEF liefern denselben Vorgabewert mit Frame 1 trotz zweier Modi.
+  Auch der Zeitpunkt der Neuanmeldung nach dem Start kann relevant sein.
+• Falls der korrigierte Deskriptor am Bus ankommt und Code 10 bleibt,
+  zuerst USB-Bericht und die letzten Setup-, Probe- und Commit-Einträge
+  vergleichen. Danach die Akzeptanz von H.264 Frame-Based unter UVC 1.1
+  durch usbvideo.sys, Steueranfragen und Bulk-Konfiguration einzeln testen.
+  Ein unbekanntes ECM-Gerät belegt keine Ursache für MI_02. UVC allein,
+  Versionswechsel oder andere Formate wären separate Experimente.
+• Nur an Hardware prüfbar sind das Laden auf der Silver, die echte
+  Enumeration, Windows-Start, Bild, Stabilität und tatsächliche Tonaufnahme.
