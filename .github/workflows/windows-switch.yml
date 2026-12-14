@@ -1,0 +1,54 @@
+name: HERO4 H.264 resolution switch v0.6
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experimental/windows-uvc-v0.6']
+    tags: ['windows-webcam-experimental-v0.6']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/windows/build-switch.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HERO4-Windows-Webcam-Experimental-v0.6
+          path: dist/HERO4-Windows-Webcam-Experimental-v0.6.zip*
+          if-no-files-found: error
+  prerelease:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver' && github.ref == 'refs/tags/windows-webcam-experimental-v0.6' && github.event_name == 'push'
+    needs: verify
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the ARM executable and attach the SD test kit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NAME: HERO4-Windows-Webcam-Experimental-v0.6
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "$NAME"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -p "$NAME.zip" "$NAME/h4/h4uvc" > check.bin
+          echo "c665281a6d6feecd5cb0ab6d4d15dd23b9539066bb098dc3aed7f258fe510549  check.bin" | sha256sum -c -
+          cat > notes.md <<'NOTES'
+          **HERO4 Silver · SD-Test zum Wechsel zwischen 1080p und 720p.** Unter Assets HERO4-Windows-Webcam-Experimental-v0.6.zip herunterladen, README.txt lesen und zuerst die bisherige SD-Karte sichern.
+
+          Nur das Programm `h4/h4uvc` aus v0.3 ersetzen. Kernelmodul v0.2 und Windows-Vorschau v0.5 bleiben unverändert. Kein Flashen. Bei Problemen die gesicherte Datei v0.3 zurückkopieren.
+
+          Nach dem Auflösungswechsel prüft das Programm die H.264-Bildgröße vor der USB-Ausgabe. An der Kamera sind der Wechsel, das Livebild in 720p und die Anwendungskompatibilität weiterhin zu testen.
+
+          [Anleitung und Rückbau](https://github.com/sgmaethor-hub/hero4-webcam-silver/blob/windows-webcam-experimental-v0.6/docs/windows-v06/README.txt)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME.zip.sha256" --verify-tag \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md

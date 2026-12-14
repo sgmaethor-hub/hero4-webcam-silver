@@ -1,0 +1,55 @@
+Änderungen und Prüfergebnisse · v0.6
+
+Befund und Hypothese
+Die Vorschau v0.5 prüft den NV12-Ausgabetyp vor der Pixelkonvertierung.
+1920×1088 ist die übliche auf ganze H.264-Makroblöcke aufgerundete Höhe
+für 1080p. Bei angeforderten 1280×720 lehnt die Vorschau diese Ausgabe
+selbst mit MF_E_INVALIDMEDIATYPE (0xC00D36B4) ab. Ein UVC-COMMIT und
+ein erfolgreicher HTTP-Neustart beweisen die Größe des H.264-Stroms nicht.
+
+h4uvc bedient die UVC-Ereignisse und liest die UDP-Daten im selben Thread.
+Während der synchronen HTTP-Aufrufe beim Fensterwechsel können alte Daten
+im Socket verbleiben. Der bisherige Code akzeptiert das nächste unbeschädigte
+IDR-Bild unabhängig von der Auflösung. Weitere mögliche Ursachen sind bereits
+an USB oder an Windows übergebene Daten und ein ausbleibender Wechsel des
+Encoders. Der Kamera-Hardwaretest muss diese Fälle weiter eingrenzen.
+
+Änderung gegenüber v0.3
+• Beim ersten 1080p-Start wird die Größe des ersten Schlüsselbildes
+  protokolliert. Die Freigabe bleibt unverändert.
+• Ab dem ersten Wechsel des Vorschaufensters prüft h4uvc vor der Übergabe
+  jedes IDR-Bildes an V4L2 die SPS-Bildgröße inklusive H.264-Cropping.
+  Bei einer fehlenden oder unpassenden Kombination aus SPS, PPS und IDR
+  im selben Bild wartet das Programm auf ein passendes Schlüsselbild.
+  Abhängige Bilder bleiben bis dahin gesperrt. Kein Skalieren der Bilder.
+• Der Parser unterstützt die erwarteten progressiven 4:2:0-Ströme mit
+  einfachem Cropping. Er ist kein vollständiger H.264-Validator. Enthält
+  der Stream dauerhaft keine lesbaren passenden Parameter, bleibt das Bild
+  nach dem Wechsel aus. Dann zurück zu v0.3. Kein weiterer Neustart durch
+  die Prüfung. Das Lesen überlanger Exp-Golomb-Codes wird abgebrochen.
+• Kernelmodul, UVC-Deskriptoren, Sensor, Audio, ECM, Firmware, Windows-EXE
+  und Startskripte sind unverändert.
+
+Protokoll
+SPS wait meldet die zurückgehaltene Bildgröße. 0x0 steht für fehlende oder
+nicht unterstützte Parameter. SPS queued steht für die erfolgreiche Übergabe
+an V4L2. Erst das Windows-Protokoll und das sichtbare Bild belegen, ob die
+Übertragung bis zur Anzeige gelang. Falls 1280x720 in SPS queued steht und
+der Windows-Decoder trotzdem 1920x1088 meldet, sind ältere Daten im USB-
+oder PC-Pfad weiterhin möglich. Keine Aussage über die Ursache in Teams.
+
+Build und Prüfungen
+Git-Stand in Quellcode/Commit.txt. Im vollständigen Git-Checkout mit Docker,
+GCC, binutils, Git, curl, tar und Python 3 auf Linux amd64 ausführen
+    scripts/windows/build-switch.sh
+Gleiche Umgebung wie v0.3 mit Ubuntu 14.04 und ARM GCC 4.7.3. Identischer
+Kontrollbuild v0.3. ELF32 ARM Little Endian, EABI5, Soft-Float-ABI, NEON,
+Interpreter /lib/ld-linux.so.3. Gleiche ARM-Attribute, Bibliotheken und
+dynamische Importliste. Vier bekannte FAAD2-Warnungen in ps_dec.c beim
+Kontrollbuild und Kandidaten. Keine neuen Compilerwarnungen in h4uvc.
+scripts/windows/test-switch.c simuliert die V4L2-Warteschlange und prüft
+Start, beide Richtungen, alte, fehlende und beschädigte Daten sowie erneute
+Freigabe mit AddressSanitizer und UndefinedBehaviorSanitizer. Zusätzlich
+lokal mit vollständigen, von FFmpeg/libx264 erzeugten Einzelbildern geprüft.
+Keine Prüfung an echter Hardware mit v0.6. Lizenz GPL-2.0, siehe LICENSE.txt.
+Code from FAAD2 is copyright (c) Nero AG, www.nero.com.

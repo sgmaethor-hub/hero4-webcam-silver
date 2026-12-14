@@ -1,3 +1,6 @@
+> **HERO4 Silver · SD-Test v0.6** · [Anleitung und Rückbau](docs/windows-v06/README.txt) · [Technik und Tests](docs/windows-v06/Technik.txt)
+> 1080p wurde mit der Windows-Vorschau v0.5 und dem SD-Programm v0.3 bestätigt. Dieser Zusatztest prüft den Wechsel zu 720p. Nur `h4/h4uvc` austauschen. Kein Firmwareupdate. Teams bleibt offen.
+
 > **HERO4 Windows Live v0.5** · [Anleitung und Teams-Test mit OBS](tools/windows-view/README.txt)
 > Der Test unter Windows 11 hat mit DirectShow und Media Foundation H.264-Daten empfangen. Die Vorschau prüft die Bilddecodierung auf dem PC. SD-Karte und Firmware bleiben unverändert.
 
