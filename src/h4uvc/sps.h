@@ -9,3 +9,7 @@
  * max_dec_frame_buffering = max_num_ref_frames. Returns the new NAL's length in
  * out, or 0 if it can't be parsed or needs no change. */
 size_t sps_low_delay(const uint8_t *nal, size_t len, uint8_t *out, size_t cap);
+
+/* Dimensions preceding the first IDR slice in one HERO4 Annex B access unit.
+ * Returns zero if the parameter sets are missing, ambiguous or unsupported. */
+int idr_size(const uint8_t *es, size_t len, unsigned *width, unsigned *height);

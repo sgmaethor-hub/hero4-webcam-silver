@@ -40,8 +40,12 @@ static unsigned getn(struct bits *b, int n)
 static unsigned ue(struct bits *b)
 {
 	int zeros = 0;
-	while (!get1(b) && !b->err && zeros < 32)
-		zeros++;
+	while (!get1(b) && !b->err) {
+		if (++zeros >= 32) {
+			b->err = 1;
+			return 0;
+		}
+	}
 	return ((1u << zeros) - 1) + getn(b, zeros);
 }
 
@@ -178,12 +182,11 @@ static size_t rewrite_rbsp(const uint8_t *in, size_t len, uint8_t *out, size_t c
 	return o.err ? 0 : o.pos / 8;
 }
 
-size_t sps_low_delay(const uint8_t *nal, size_t len, uint8_t *out, size_t cap)
+static size_t unescape_sps(const uint8_t *nal, size_t len, uint8_t *rbsp)
 {
-	uint8_t rbsp[256], fixed[256];
 	size_t n = 0, zeros = 0;
 
-	if (len < 4 || len > sizeof(rbsp) || (nal[0] & 0x1f) != 7)
+	if (len < 4 || len > 256 || (nal[0] & 0x1f) != 7)
 		return 0;
 	for (size_t i = 0; i < len; i++) {	/* drop emulation prevention bytes */
 		if (zeros >= 2 && nal[i] == 3) {
@@ -193,11 +196,111 @@ size_t sps_low_delay(const uint8_t *nal, size_t len, uint8_t *out, size_t cap)
 		zeros = nal[i] ? 0 : zeros + 1;
 		rbsp[n++] = nal[i];
 	}
+	return n;
+}
+
+/* Progressive 4:2:0 as emitted by gpStream. H.264 codes whole macroblocks,
+ * so 1080 lines normally means 1088 with eight lines cropped at the bottom. */
+static int dimensions(const uint8_t *nal, size_t len, unsigned *w, unsigned *h)
+{
+	uint8_t rbsp[256];
+	size_t n = unescape_sps(nal, len, rbsp);
+	if (!n || (nal[0] & 0x80))
+		return 0;
+	struct bits b = {rbsp, n * 8, 8, 0};
+	unsigned profile = getn(&b, 8);
+	getn(&b, 16);
+	if (ue(&b) > 31)
+		return 0;
+	if (profile == 100) {
+		if (ue(&b) != 1 || ue(&b) || ue(&b))
+			return 0;
+		get1(&b);
+		if (get1(&b))
+			return 0;
+	} else if (profile != 66 && profile != 77 && profile != 88) {
+		return 0;
+	}
+	if (ue(&b) > 12)
+		return 0;
+	unsigned poc = ue(&b);
+	if (poc == 0) {
+		if (ue(&b) > 12)
+			return 0;
+	} else if (poc == 1) {
+		get1(&b);
+		ue(&b);
+		ue(&b);
+		unsigned cycle = ue(&b);
+		if (cycle > 255)
+			return 0;
+		for (unsigned i = 0; i < cycle && !b.err; i++)
+			ue(&b);
+	} else if (poc != 2) {
+		return 0;
+	}
+	ue(&b);
+	get1(&b);
+	unsigned x = ue(&b);
+	unsigned y = ue(&b);
+	if (x > 255 || y > 255 || !get1(&b))
+		return 0;
+	get1(&b);
+	unsigned left = 0, right = 0, top = 0, bottom = 0;
+	if (get1(&b)) {
+		left = ue(&b);
+		right = ue(&b);
+		top = ue(&b);
+		bottom = ue(&b);
+	}
+	if (b.err || left > 7 || right > 7 || top > 7 || bottom > 7 ||
+	    left + right >= 8 || top + bottom >= 8)
+		return 0;
+	*w = (x + 1) * 16 - (left + right) * 2;
+	*h = (y + 1) * 16 - (top + bottom) * 2;
+	return 1;
+}
+
+int idr_size(const uint8_t *es, size_t len, unsigned *width, unsigned *height)
+{
+	int sps = 0, pps = 0;
+	for (size_t i = 0; i + 3 < len; i++) {
+		if (es[i] || es[i+1] || es[i+2] != 1)
+			continue;
+		size_t start = i + 3;
+		unsigned type = es[start] & 31;
+		if (type == 5)
+			return sps && pps;
+		if (type == 8)
+			pps = sps;
+		if (type != 7)
+			continue;
+		size_t end = start + 1;
+		while (end + 2 < len && (es[end] || es[end+1] || es[end+2] != 1))
+			end++;
+		if (end + 2 >= len || sps)
+			return 0;
+		size_t stop = end;
+		while (stop > start && !es[stop-1])
+			stop--;
+		if (!dimensions(es + start, stop - start, width, height))
+			return 0;
+		sps = 1;
+		i = end - 1;
+	}
+	return 0;
+}
+
+size_t sps_low_delay(const uint8_t *nal, size_t len, uint8_t *out, size_t cap)
+{
+	uint8_t rbsp[256], fixed[256];
+	size_t n = unescape_sps(nal, len, rbsp);
+	if (!n)
+		return 0;
 	size_t m = rewrite_rbsp(rbsp, n, fixed, sizeof(fixed));
 	if (!m)
 		return 0;
-	size_t o = 0;
-	zeros = 0;
+	size_t o = 0, zeros = 0;
 	for (size_t i = 0; i < m; i++) {	/* and put them back */
 		if (zeros >= 2 && fixed[i] <= 3) {
 			if (o >= cap)

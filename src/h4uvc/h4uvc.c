@@ -255,6 +255,8 @@ struct uvc {
 	struct uvc_streaming_control probe, commit;
 	int control; /* 1 = probe, 2 = commit: the SET_CUR whose data comes next */
 	int need_idr;
+	int switched, first_idr;
+	unsigned long held_idrs;
 	unsigned long frames, dropped, video_pes, damaged_pes, setups, commits;
 };
 
@@ -330,6 +332,8 @@ static int stream_on(struct uvc *u)
 		return -1;
 	}
 	u->streaming = 1;
+	u->first_idr = 1;
+	u->held_idrs = 0;
 	u->need_idr = 1;
 	u->frames = u->dropped = 0;
 	say("stream on: H.264 %dx%d, %d buffers of %zu bytes", frames[f].width, frames[f].height, NBUFS, u->len[0]);
@@ -419,6 +423,7 @@ static void handle_data(struct uvc *u, const struct uvc_request_data *d)
 		say("commit: starting stream, frame %d", c.bFrameIndex);
 		if (frames[c.bFrameIndex].window != g_window) {
 			char path[24];
+			u->switched = 1;
 			pthread_mutex_lock(&preview_lock);
 			g_window = frames[c.bFrameIndex].window;
 			pthread_mutex_unlock(&preview_lock);
@@ -538,6 +543,27 @@ static void queue_frame(struct uvc *u, const uint8_t *es, size_t len, int damage
 		u->dropped++;
 		return;
 	}
+	/* The HTTP restart and UVC COMMIT do not flush the old preview packets
+	 * in the receive socket. An old IDR is independently decodable, but it
+	 * can configure the host decoder for the wrong size. Check the source
+	 * before copy_au, leaving the initial 1080p path unchanged. */
+	unsigned w = 0, h = 0;
+	if (idr && (u->first_idr || u->switched)) {
+		int f = u->commit.bFrameIndex;
+		int known = idr_size(es, len, &w, &h);
+		if (!known)
+			w = h = 0;
+		if (u->switched && (!known || w != (unsigned)frames[f].width ||
+				    h != (unsigned)frames[f].height)) {
+			u->need_idr = 1;
+			u->first_idr = 1;
+			u->dropped++;
+			if (++u->held_idrs <= 3 || u->held_idrs % 30 == 0)
+				say("SPS wait: got %ux%u, want %dx%d, held IDRs=%lu",
+				    w, h, frames[f].width, frames[f].height, u->held_idrs);
+			return;
+		}
+	}
 	int slot = -1;
 	for (int i = 0; i < NBUFS; i++)
 		if (!u->queued[i] && u->mem[i]) {
@@ -555,6 +581,11 @@ static void queue_frame(struct uvc *u, const uint8_t *es, size_t len, int damage
 		say("QBUF: %s", strerror(errno));
 		u->need_idr = 1;
 		return;
+	}
+	if (u->first_idr) {
+		say("SPS queued: %ux%u, frame %u, held IDRs=%lu", w, h,
+		    (unsigned)u->commit.bFrameIndex, u->held_idrs);
+		u->first_idr = 0;
 	}
 	u->queued[slot] = 1;
 	u->need_idr = 0;
@@ -775,7 +806,7 @@ int main(int argc, char **argv)
 	int preset = argc > 1 && !strcmp(argv[1], "-p");
 	const char *dev = argc > 1 + preset ? argv[1 + preset] : "/dev/video0";
 	struct uvc *u = &g_uvc;
-	say("HERO4 Windows experimental v0.3");
+	say("HERO4 Windows experimental v0.6");
 
 	/* The preset blocks for ~6 s, so do it before opening the device. */
 	char status[4096];
@@ -860,7 +891,7 @@ int main(int argc, char **argv)
 			ts_demux_reset(&demux);
 		}
 		if (t >= next_stats) {
-			say("v0.3 preview: video_pes=%lu damaged=%lu UVC_setup_total=%lu commit_total=%lu",
+			say("v0.6 preview: video_pes=%lu damaged=%lu UVC_setup_total=%lu commit_total=%lu",
 			    u->video_pes, u->damaged_pes, u->setups, u->commits);
 			u->video_pes = u->damaged_pes = 0;
 			say("%lu datagrams, %lu frames queued, %lu dropped, %llu video losses%s", datagrams, u->frames,
