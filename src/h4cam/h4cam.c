@@ -149,16 +149,32 @@ static const struct uvc_camera_terminal_descriptor uvc_camera_terminal = {
 	.bmControls		= { 0, 0, 0 },
 };
 
-static const struct uvc_processing_unit_descriptor uvc_processing = {
-	.bLength		= UVC_DT_PROCESSING_UNIT_SIZE(2),
+/* The HERO4 3.8 header ends at iProcessing. UVC 1.1 also requires
+ * bmVideoStandards, even when no analog video standards are supported. */
+struct h4cam_uvc11_processing_unit {
+	__u8 bLength;
+	__u8 bDescriptorType;
+	__u8 bDescriptorSubType;
+	__u8 bUnitID;
+	__u8 bSourceID;
+	__le16 wMaxMultiplier;
+	__u8 bControlSize;
+	__u8 bmControls[2];
+	__u8 iProcessing;
+	__u8 bmVideoStandards;
+} __packed;
+
+static const struct h4cam_uvc11_processing_unit uvc_processing = {
+	.bLength		= sizeof(uvc_processing),
 	.bDescriptorType	= USB_DT_CS_INTERFACE,
 	.bDescriptorSubType	= UVC_VC_PROCESSING_UNIT,
 	.bUnitID		= 2,
 	.bSourceID		= 1,
 	.wMaxMultiplier		= cpu_to_le16(0),
-	.bControlSize		= 2,
+	.bControlSize		= sizeof(uvc_processing.bmControls),
 	.bmControls		= { 0, 0 },
 	.iProcessing		= 0,
+	.bmVideoStandards	= 0,
 };
 
 static const struct uvc_output_terminal_descriptor uvc_output_terminal = {
@@ -350,6 +366,7 @@ static __refdata struct usb_composite_driver h4cam_driver = {
 
 static int __init h4cam_init(void)
 {
+	BUILD_BUG_ON(sizeof(uvc_processing) != 12);
 	return usb_composite_probe(&h4cam_driver);
 }
 module_init(h4cam_init);
