@@ -39,6 +39,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "preview.h"
 #include "sps.h"
 #include "ts-demux.h"
 #include <neaacdec.h>
@@ -80,7 +81,8 @@ static const struct {
 } frames[] = {{0, 0, 0}, {1920, 1080, 0}, {1280, 720, 7}};
 #define NFRAMES 2
 static int g_window; /* setting 64 asked for last */
-static volatile double g_last_restart;
+static struct preview_state preview;
+static pthread_mutex_t preview_lock = PTHREAD_MUTEX_INITIALIZER;
 #define FRAME_INTERVAL 333667 /* 100 ns units, 29.97 fps */
 #define BULK_PAYLOAD 16384    /* h4cam bulk_payload */
 #define MAX_FRAME (512 * 1024)
@@ -168,7 +170,9 @@ static void apply_preset(void)
 	char path[48], window[24], res[24];
 	const char *br = getenv("H4UVC_BITRATE"), *r = getenv("H4UVC_RES");
 	snprintf(path, sizeof(path), "/setting/62/%d", br ? atoi(br) : 8000000);
+	pthread_mutex_lock(&preview_lock);
 	snprintf(window, sizeof(window), "/setting/64/%d", g_window);
+	pthread_mutex_unlock(&preview_lock);
 	snprintf(res, sizeof(res), "/setting/2/%d", r ? atoi(r) : 5);
 	say("preset %s 30 fps, %s, %s", res, window, path);
 	api(res, NULL, 0);
@@ -236,6 +240,9 @@ static void restart_stream(void)
 {
 	int s = api("/execute?p1=gpStream&a1=proto_v2&c1=restart", NULL, 0);
 	say("restart stream -> %d", s);
+	pthread_mutex_lock(&preview_lock);
+	preview.last_restart = now_s();
+	pthread_mutex_unlock(&preview_lock);
 }
 
 /* --- UVC ------------------------------------------------------------------- */
@@ -248,7 +255,7 @@ struct uvc {
 	struct uvc_streaming_control probe, commit;
 	int control; /* 1 = probe, 2 = commit: the SET_CUR whose data comes next */
 	int need_idr;
-	unsigned long frames, dropped;
+	unsigned long frames, dropped, video_pes, damaged_pes, setups, commits;
 };
 
 static void fill_control(struct uvc_streaming_control *c)
@@ -345,6 +352,7 @@ static void handle_setup(struct uvc *u, const struct usb_ctrlrequest *req)
 	int len = req->wLength;
 	struct uvc_streaming_control c;
 
+	u->setups++;
 	say("setup %02x %02x value %04x index %04x length %d", req->bRequestType, req->bRequest, req->wValue,
 	    req->wIndex, len);
 
@@ -406,15 +414,17 @@ static void handle_data(struct uvc *u, const struct uvc_request_data *d)
 		u->probe = c;
 		say("probe set");
 	} else if (u->control == UVC_VS_COMMIT_CONTROL) {
+		u->commits++;
 		u->commit = c;
 		say("commit: starting stream, frame %d", c.bFrameIndex);
 		if (frames[c.bFrameIndex].window != g_window) {
 			char path[24];
+			pthread_mutex_lock(&preview_lock);
 			g_window = frames[c.bFrameIndex].window;
+			pthread_mutex_unlock(&preview_lock);
 			snprintf(path, sizeof(path), "/setting/64/%d", g_window);
 			say("window %s -> %d", path, api(path, NULL, 0));
 			restart_stream();
-			g_last_restart = now_s();
 		}
 		stream_on(u);
 	}
@@ -433,6 +443,9 @@ static void handle_event(struct uvc *u)
 		break;
 	case UVC_EVENT_DISCONNECT:
 		say("host disconnected");
+		pthread_mutex_lock(&preview_lock);
+		preview_disconnect(&preview);
+		pthread_mutex_unlock(&preview_lock);
 		stream_off(u);
 		break;
 	case UVC_EVENT_SETUP:
@@ -706,9 +719,12 @@ static void mic_audio(const uint8_t *es, size_t len)
 static void on_pes(void *opaque, enum ts_stream st, const uint8_t *es, size_t len, uint64_t t, int64_t pts,
 		   bool damaged)
 {
-	if (st == TS_VIDEO)
-		queue_frame(opaque, es, len, damaged);
-	else if (st == TS_AUDIO)
+	if (st == TS_VIDEO) {
+		struct uvc *u = opaque;
+		u->video_pes++;
+		u->damaged_pes += damaged;
+		queue_frame(u, es, len, damaged);
+	} else if (st == TS_AUDIO)
 		mic_audio(es, len);
 }
 
@@ -721,18 +737,31 @@ static int g_preset;
 static void *poll_thread(void *arg)
 {
 	char status[4096];
-	int usb_mode_seen = 0;
+	int previous = -2;
+	unsigned int previous_generation = 0;
 	for (;;) {
 		boost_gpstream();
 		quiet_console();
-		if (api("/status", status, sizeof(status)) == 200 && json_field(status, "43", 0) == 7 && !usb_mode_seen) {
-			say("camera in USB mode: no preview until it leaves it (h4uvc -p, or the HTTP API)");
-			usb_mode_seen = 1;
-			if (g_preset) {
-				apply_preset();
-				restart_stream();
-				g_last_restart = now_s();
-			}
+		pthread_mutex_lock(&preview_lock);
+		unsigned int generation = preview.generation;
+		pthread_mutex_unlock(&preview_lock);
+		int http = api("/status", status, sizeof(status));
+		int mode = http == 200 ? json_field(status, "43", 0) : -1;
+		if (mode != previous || generation != previous_generation) {
+			say("preview: session %u, HTTP %d, camera mode %d", generation, http, mode);
+			previous = mode;
+			previous_generation = generation;
+		}
+		pthread_mutex_lock(&preview_lock);
+		bool recover = preview_begin(&preview, generation, mode, g_preset);
+		pthread_mutex_unlock(&preview_lock);
+		if (recover) {
+			say("preview: USB mode 7, reapplying preset once for session %u", generation);
+			apply_preset();
+			restart_stream();
+			pthread_mutex_lock(&preview_lock);
+			preview.recovering = false;
+			pthread_mutex_unlock(&preview_lock);
 		}
 		sleep(3);
 	}
@@ -746,6 +775,7 @@ int main(int argc, char **argv)
 	int preset = argc > 1 && !strcmp(argv[1], "-p");
 	const char *dev = argc > 1 + preset ? argv[1 + preset] : "/dev/video0";
 	struct uvc *u = &g_uvc;
+	say("HERO4 Windows experimental v0.3");
 
 	/* The preset blocks for ~6 s, so do it before opening the device. */
 	char status[4096];
@@ -804,7 +834,6 @@ int main(int argc, char **argv)
 	ts_demux_init(&demux, on_pes, u);
 
 	restart_stream();
-	g_last_restart = now_s();
 	g_preset = preset;
 	pthread_t poller;
 	pthread_create(&poller, NULL, poll_thread, NULL);
@@ -819,15 +848,22 @@ int main(int argc, char **argv)
 			sendto(ka, KEEP_ALIVE, sizeof(KEEP_ALIVE) - 1, 0, (struct sockaddr *)&cam, sizeof(cam));
 			next_keep_alive = t + 2.5;
 		}
-		if (t - last_rx > 5 && t - g_last_restart > 10) {
+		bool retry = false;
+		if (t - last_rx > 5) {
+			pthread_mutex_lock(&preview_lock);
+			retry = preview_retry_due(&preview, t, last_rx);
+			pthread_mutex_unlock(&preview_lock);
+		}
+		if (retry) {
 			say("no stream for %.0f s", t - last_rx);
-			g_last_restart = now_s();
 			restart_stream();
 			ts_demux_reset(&demux);
 		}
 		if (t >= next_stats) {
-			if (u->streaming || datagrams == 0)
-				say("%lu datagrams, %lu frames queued, %lu dropped, %llu video losses%s", datagrams, u->frames,
+			say("v0.3 preview: video_pes=%lu damaged=%lu UVC_setup_total=%lu commit_total=%lu",
+			    u->video_pes, u->damaged_pes, u->setups, u->commits);
+			u->video_pes = u->damaged_pes = 0;
+			say("%lu datagrams, %lu frames queued, %lu dropped, %llu video losses%s", datagrams, u->frames,
 				    u->dropped, (unsigned long long)demux.s[TS_VIDEO].lost, u->streaming ? "" : " (not streaming)");
 			if (mic.fd >= 0)
 				say("mic: %lu frames in %lu PES (longest gap %.0f ms), %lu decode errors, peak %.0f dBFS, "
