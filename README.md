@@ -1,3 +1,6 @@
+> **Windows-Diagnose v0.4** · [Anleitung](tools/windows-probe/README.txt)
+> Das Testprogramm läuft nur auf dem PC. Die SD-Karte mit den Versionen v0.2 und v0.3 bleibt unverändert.
+
 > **Zusatztest v0.3 für bestehende v0.2-Installationen** · [Anleitung und Rückbau](docs/windows-v03/README.txt) · [Technik](docs/windows-v03/Technik.txt)
 > Für diesen Zusatztest ausschließlich `h4/h4uvc` ersetzen.
 

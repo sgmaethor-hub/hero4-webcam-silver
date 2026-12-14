@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Compile x64 and test without using a camera
@@ -36,8 +36,39 @@ jobs:
           $hash = (Get-FileHash "$name.zip").Hash.ToLowerInvariant()
           "$hash  $name.zip" | Set-Content "$name.zip.sha256" -Encoding ascii
           Get-Content "$name.zip.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: HERO4-Windows-Diagnose-v0.4
           path: HERO4-Windows-Diagnose-v0.4.zip*
           if-no-files-found: error
+  prerelease:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver' && github.ref == 'refs/tags/windows-diagnose-v0.4' && github.event_name == 'push'
+    needs: build
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the downloaded ZIP and the EXE checksum before publication
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NAME: HERO4-Windows-Diagnose-v0.4
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "$NAME"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -q "$NAME.zip"
+          (cd "$NAME" && sha256sum -c SHA256SUMS.txt && file HERO4-Test.exe | grep 'PE32+.*x86-64')
+          cat > notes.md <<'NOTES'
+          **Windows 11 x64 · Diagnose auf dem PC.** Die SD-Karte bleibt bei h4cam.ko v0.2 und h4uvc v0.3.
+
+          Das ZIP **HERO4-Windows-Diagnose-v0.4.zip** aus den Assets entpacken und README.txt lesen. Das unsignierte Programm liest H.264 über DirectShow und Media Foundation. Es erstellt nur einen lokalen Textbericht. Keine Bildanzeige, keine Mediendateien, keine Treiberinstallation. Windows-Schutzfunktionen bei einer Sperre eingeschaltet lassen.
+
+          Der automatische Test verwendet synthetische Daten. Eine echte Kamera und die Kompatibilität mit Teams sind noch zu prüfen.
+
+          [Anleitung und Quellcode](https://github.com/sgmaethor-hub/hero4-webcam-silver/tree/windows-diagnose-v0.4/tools/windows-probe)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME.zip.sha256" --verify-tag \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md

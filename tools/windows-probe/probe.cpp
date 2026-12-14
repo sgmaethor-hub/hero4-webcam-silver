@@ -223,7 +223,7 @@ static bool readNative(IMFMediaSource* source) {
         !check("MF no converters",attrs->SetUINT32(MF_READWRITE_DISABLE_CONVERTERS,TRUE)) ||
         !check("MF SourceReader",MFCreateSourceReaderFromMediaSource(source,attrs.Get(),&reader)))
         return false;
-    const DWORD stream = MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+    const DWORD stream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
     ComPtr<IMFMediaType> selected;
     for (DWORD i=0;i<256;++i) {
         ComPtr<IMFMediaType> t;
@@ -309,6 +309,31 @@ template<typename F> static bool bounded(F test) {
     return result;
 }
 
+// Use a real DirectShow allocator and a synthetic sample. No cameras needed.
+static bool sampleTest(Counter* c) {
+    ComPtr<IMemAllocator> allocator;
+    if (!check("DS allocator", CoCreateInstance(CLSID_MemoryAllocator, nullptr,
+        CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&allocator)))) return false;
+    ALLOCATOR_PROPERTIES request{1,4096,1,0}, actual{};
+    if (!check("DS buffer properties",allocator->SetProperties(&request,&actual)) ||
+        !check("DS commit buffer",allocator->Commit())) return false;
+    ComPtr<IMediaSample> sample;
+    if (!check("DS buffer",allocator->GetBuffer(&sample,nullptr,nullptr,0))) return false;
+    const BYTE data[] = {0,0,0,1,0x67,0x64,0,0,1,0x68,0x07,0,0,1,0x65,0x88};
+    BYTE* p=nullptr;
+    if (sample->GetSize()<static_cast<long>(sizeof data) ||
+        FAILED(sample->GetPointer(&p)) || !p) return false;
+    memcpy(p,data,sizeof data);
+    if (FAILED(sample->SetActualDataLength(static_cast<long>(sizeof data))) ||
+        FAILED(c->SampleCB(0,sample.Get()))) return false;
+    sample.Reset();
+    allocator->Decommit();
+    auto stats=c->read();
+    totals(stats);
+    return stats.samples==1 && stats.bytes==sizeof data && stats.sps==1 &&
+           stats.pps==1 && stats.idr==1 && stats.slices==0;
+}
+
 static bool components() {
     ComPtr<IBaseFilter> filter, sink;
     ComPtr<Grab> grab;
@@ -318,7 +343,7 @@ static bool components() {
     if (ok) {
         ComPtr<Counter> c;
         c.Attach(new Counter);
-        ok=check("Grab callback",grab->SetCallback(c.Get(),0));
+        ok=check("Grab callback",grab->SetCallback(c.Get(),0)) && sampleTest(c.Get());
         grab->SetCallback(nullptr,0);
     }
     HRESULT hr=MFStartup(MF_VERSION);
