@@ -1,0 +1,48 @@
+name: Publish verified HERO4 Windows v0.2 prerelease
+on:
+  push:
+    branches: ['release/windows-webcam-experimental-v0.2']
+    paths: ['.github/workflows/publish-windows-v02.yml']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: sgmaethor-hub/hero4-webcam-silver
+      GH_TOKEN: ${{ github.token }}
+      NAME: HERO4-Windows-Webcam-Experimental-v0.2
+      TAG: windows-webcam-experimental-v0.2
+      SOURCE: 9358a0b99b0e5bfc1f02354990e9c74f79f0a4ff
+    steps:
+      - name: Verify the exact tested ZIP before publishing
+        run: |
+          set -euo pipefail
+          gh run download 49357727695 --name "$NAME"
+          echo "20879ac366c2aaf725a80fb40e65f56ed1faf377cbacf4746900bfa963eca514  $NAME.zip" > "$NAME.zip.sha256"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -tq "$NAME.zip"
+          cat > notes.md <<'NOTES'
+          **Experiment für die HERO4 Silver mit bereits modifizierter Firmware 5.00 und hero4-webcam v1.3.0 auf SD.** Die Windows-11-Funktion ist noch nicht bestätigt.
+
+          Unter **Assets** die Datei **HERO4-Windows-Webcam-Experimental-v0.2.zip** verwenden. Die ZIP-Datei auf dem PC entpacken und zuerst README.txt lesen.
+
+          1. Bisherige SD-Dateien auf dem PC sichern und Originalprüfsumme prüfen.
+          2. Nur `h4/h4cam.ko` ersetzen. Kein Flashen und keine neuen Treiber. `res` und `debug` unverändert lassen.
+          3. Ohne USB kalt starten, etwa 60 Sekunden warten und direkt am vertrauten Windows-PC anschließen.
+          4. Zum Rückbau die gesicherte Originaldatei zurückkopieren und kalt starten.
+
+          Der isolierte Patch ergänzt `bmVideoStandards` in der UVC-1.1-Processing-Unit. Die ARM-Emulation liefert für FS und HS 12 Byte, VC 52 Byte, VS 108 Byte und mit Mikrofon insgesamt 380 Byte. Ob Code 10 verschwindet, muss der Gerätetest zeigen. Die vorhandene Größenabweichung bei UVC-Steuerpuffern ist separat dokumentiert und unverändert.
+
+          SHA-256 für das neue h4cam.ko
+
+          `3e3aad79c485823cb375795da766dc2be3686388545d68e4b6d26faaeba1aa66`
+
+          [Anleitung und Rückbau](https://github.com/sgmaethor-hub/hero4-webcam-silver/blob/9358a0b99b0e5bfc1f02354990e9c74f79f0a4ff/docs/windows/README.txt) · [Technischer Bericht](https://github.com/sgmaethor-hub/hero4-webcam-silver/blob/9358a0b99b0e5bfc1f02354990e9c74f79f0a4ff/docs/windows/Technik.txt)
+          NOTES
+          gh release create "$TAG" "$NAME.zip" "$NAME.zip.sha256" --target "$SOURCE" \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md
