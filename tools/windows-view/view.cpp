@@ -377,7 +377,8 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         } else if (started && !ended && now-rateAt>=1000) {
             unsigned long n=decoded.load();
             wchar_t title[140];
-            if (now-lastFrame.load()>5000) {
+            const ULONGLONG last=lastFrame.load();
+            if (now>last && now-last>5000) {
                 SetWindowTextW(hwnd,L"HERO4 Live  |  Warte auf Videodaten …  |  Esc beendet");
             } else if (n>0) {
                 std::lock_guard<std::mutex> guard(pixelsLock);

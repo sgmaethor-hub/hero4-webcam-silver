@@ -1,3 +1,6 @@
+> **HERO4 Windows Live v0.5** · [Anleitung und Teams-Test mit OBS](tools/windows-view/README.txt)
+> Der Test unter Windows 11 hat mit DirectShow und Media Foundation H.264-Daten empfangen. Die Vorschau prüft die Bilddecodierung auf dem PC. SD-Karte und Firmware bleiben unverändert.
+
 > **Windows-Diagnose v0.4** · [Anleitung](tools/windows-probe/README.txt)
 > Das Testprogramm läuft nur auf dem PC. Die SD-Karte mit den Versionen v0.2 und v0.3 bleibt unverändert.
 
@@ -6,7 +9,7 @@
 
 > **HERO4 Silver · Windows 11 · Experimental v0.2**
 > [Anleitung für den SD-Kartentest](docs/windows/README.txt) · [Technik und Prüfergebnisse](docs/windows/Technik.txt)
-> Bei bereits modifizierter Firmware 5.00 und installiertem v1.3.0 nur `h4/h4cam.ko` ersetzen. Die folgende originale Anleitung zum Flashen gilt für diesen Test nicht. Der Windows-Test steht noch aus.
+> Bei bereits modifizierter Firmware 5.00 und installiertem v1.3.0 nur `h4/h4cam.ko` ersetzen. Die folgende originale Anleitung zum Flashen gilt für diesen Test nicht. Der Gerätemanager hat das Videogerät im Folgetest ohne Code 10 erkannt. Die direkte Nutzung in Teams ist weiter offen.
 
 # hero4-webcam
 

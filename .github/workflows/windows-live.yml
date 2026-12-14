@@ -22,6 +22,22 @@ jobs:
           call tools\windows-view\build.cmd
           if errorlevel 1 exit /b 1
           dumpbin /dependents tools\windows-view\HERO4-Live.exe
+      - name: Open and close the preview without selecting a camera
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath "$PWD/tools/windows-view/HERO4-Live.exe" -PassThru
+          try {
+            for ($i = 0; $i -lt 50; $i++) {
+              Start-Sleep -Milliseconds 200
+              $app.Refresh()
+              if ($app.HasExited -or $app.MainWindowHandle -ne 0) { break }
+            }
+            if ($app.MainWindowTitle -ne 'HERO4 Live  |  v0.5') { throw "Preview failed to open" }
+            if (!$app.CloseMainWindow() -or !$app.WaitForExit(8000) -or $app.ExitCode -ne 0) { throw "Preview failed to close" }
+            if (!(Select-String -Quiet -SimpleMatch 'HERO4 Live v0.5' -Path tools/windows-view/HERO4-Live-*.txt)) { throw "Missing report" }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
       - name: Package
         shell: pwsh
         run: |
@@ -43,3 +59,37 @@ jobs:
           name: HERO4-Windows-Live-v0.5
           path: HERO4-Windows-Live-v0.5.zip*
           if-no-files-found: error
+  prerelease:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver' && github.ref == 'refs/tags/windows-live-v0.5' && github.event_name == 'push'
+    needs: build
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the downloaded ZIP and the EXE checksum before publication
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NAME: HERO4-Windows-Live-v0.5
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "$NAME"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -q "$NAME.zip"
+          (cd "$NAME" && sha256sum -c SHA256SUMS.txt && file HERO4-Live.exe | grep 'PE32+.*x86-64')
+          grep -q 'PASS 24 decoded' "$NAME/decoder-test.txt"
+          test -s "$NAME/src/windows-view/fixtures/1920x1080.mp4"
+          test -s "$NAME/src/windows-view/fixtures/1280x720.mp4"
+          cat > notes.md <<'NOTES'
+          **Windows 11 x64 · Lokale Livevorschau** für den Bildtest mit der HERO4. Die SD-Karte bleibt bei h4cam.ko v0.2 und h4uvc v0.3. Kein erneutes Flashen.
+
+          **HERO4-Windows-Live-v0.5.zip** entpacken und README.txt lesen. Teams, Kamera-App und OBS schließen. HERO4-Live.exe öffnen und 1080p oder 720p wählen. Die EXE ist unsigniert. Windows-Schutzfunktionen bei einer Sperre eingeschaltet lassen.
+
+          Der Test verwendet Media Foundation und den Windows-H.264-Decoder. Er schreibt einen lokalen Textbericht. Keine Aufnahme, kein Ton, keine Treiberinstallation und keine virtuelle Kamera. Der automatische Bildtest nutzt synthetische Daten. Livebild und Teams müssen am Gerät geprüft werden.
+
+          [Anleitung und Quellcode](https://github.com/sgmaethor-hub/hero4-webcam-silver/tree/windows-live-v0.5/tools/windows-view)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME.zip.sha256" --verify-tag \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md

@@ -29,3 +29,23 @@ Lizenz GPL-2.0, siehe LICENSE. Quellcode unter src. Zum Nachbau in der
 x64 Native Tools Command Prompt von Visual Studio 2022 mit Windows SDK
 src/windows-view/build.cmd ausführen. Die beiden MP4-Dateien sind synthetische
 rot-blaue Testfelder mit je 12 Bildern. Sie werden nur im Selbsttest gelesen.
+
+Optionaler Versuch für Microsoft Teams mit OBS Studio
+-----------------------------------------------------
+Die direkte Verwendung der HERO4 in Teams ist weiterhin ungeklärt.
+Falls du OBS ausprobieren möchtest, nutze https://obsproject.com/de/download
+und schließe die HERO4-Vorschau sowie andere Kameraanwendungen vorher.
+
+In OBS unter Quellen auf + klicken und Videoaufnahmegerät hinzufügen.
+GoPro HERO4 wählen und Auflösung/FPS-Typ auf Benutzerdefiniert stellen.
+Mit 1920 × 1080, 29,97 Bildern/s und Videoformat H264 beginnen, sofern
+angeboten. Bei Bedarf 1280 × 720 testen. Sobald ein Bild zu sehen ist,
+nur die gewünschte Szene zeigen und in OBS „Virtuelle Kamera starten“.
+In Teams unter Einstellungen > Geräte die „OBS Virtual Camera“ und ein
+separates Mikrofon auswählen. Eine Übertragung oder Aufnahme in OBS
+ist hierfür nicht erforderlich.
+
+Falls der direkte Zugriff in OBS scheitert, die Videoquelle entfernen.
+Wenn HERO4-Live ein bewegtes Bild liefert, kann OBS stattdessen per
+Fensteraufnahme nur dieses Vorschaufenster erfassen. Vor dem Anruf den
+Bildausschnitt prüfen. Zum Beenden die virtuelle Kamera in OBS stoppen.
