@@ -1,0 +1,29 @@
+name: HERO4 Windows UVC v0.2
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experimental/windows-uvc-v0.2']
+permissions:
+  contents: read
+jobs:
+  module:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install ELF and ARM test dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install pyelftools==0.32 unicorn==2.1.4
+      - name: Build, compare to release and emulate descriptors
+        run: |
+          source .venv/bin/activate
+          scripts/windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HERO4-Windows-Webcam-Experimental-v0.2
+          path: dist/HERO4-Windows-Webcam-Experimental-v0.2.zip*
+          if-no-files-found: error
