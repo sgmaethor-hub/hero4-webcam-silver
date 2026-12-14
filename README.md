@@ -1,3 +1,6 @@
+> **Zusatztest v0.3 für bestehende v0.2-Installationen** · [Anleitung und Rückbau](docs/windows-v03/README.txt) · [Technik](docs/windows-v03/Technik.txt)
+> Für diesen Zusatztest ausschließlich `h4/h4uvc` ersetzen.
+
 > **HERO4 Silver · Windows 11 · Experimental v0.2**
 > [Anleitung für den SD-Kartentest](docs/windows/README.txt) · [Technik und Prüfergebnisse](docs/windows/Technik.txt)
 > Bei bereits modifizierter Firmware 5.00 und installiertem v1.3.0 nur `h4/h4cam.ko` ersetzen. Die folgende originale Anleitung zum Flashen gilt für diesen Test nicht. Der Windows-Test steht noch aus.

@@ -1,0 +1,54 @@
+name: HERO4 Windows preview v0.3
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experimental/windows-uvc-v0.3']
+    tags: ['windows-webcam-experimental-v0.3']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/windows/build-preview.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HERO4-Windows-Webcam-Experimental-v0.3
+          path: dist/HERO4-Windows-Webcam-Experimental-v0.3.zip*
+          if-no-files-found: error
+  prerelease:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver' && github.ref == 'refs/tags/windows-webcam-experimental-v0.3' && github.event_name == 'push'
+    needs: verify
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the ARM executable and attach the SD test kit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NAME: HERO4-Windows-Webcam-Experimental-v0.3
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "$NAME"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -p "$NAME.zip" "$NAME/h4/h4uvc" > check.bin
+          echo "50c452d2c0edf320462c2444ab9bd54c6ca17013bfa7330007c62e0bf2d57c72  check.bin" | sha256sum -c -
+          cat > notes.md <<'NOTES'
+          **SD-Test für die HERO4 Silver mit bereits laufender v0.2 und modifizierter Firmware 5.00.** Unter Assets die Datei **HERO4-Windows-Webcam-Experimental-v0.3.zip** wählen.
+
+          Zuerst README.txt lesen und Sicherung anlegen. Nur `h4/h4uvc` ersetzen. Die Datei `h4/h4cam.ko` aus v0.2 bleibt auf der Karte. Kein Firmwareupdate.
+
+          Diese Version kann den Kameramodus 7 nach einer USB-Trennung erneut behandeln. Sie protokolliert interne Videodaten und UVC-Anfragen getrennt. Ob die Vorschau nach dem Wiederanschließen zurückkehrt und ob Windows Video anfordert, muss an Hardware geprüft werden. Keine bestätigte Teams-Kompatibilität.
+
+          [Anleitung und Rückbau](https://github.com/sgmaethor-hub/hero4-webcam-silver/blob/windows-webcam-experimental-v0.3/docs/windows-v03/README.txt)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME.zip.sha256" --verify-tag \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md

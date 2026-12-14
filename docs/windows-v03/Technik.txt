@@ -1,0 +1,50 @@
+Änderungen und Prüfergebnisse · v0.3
+
+Das SD-Programm h4uvc behandelt den Kameramodus 7 in der Ausgangsversion
+nur einmal pro Prozess. Nach UVC_EVENT_DISCONNECT wird die Erkennung jetzt
+erneut freigegeben. Nur bei tatsächlich gemeldetem Modus 7 und aktiviertem
+bestehenden Startparameter -p wird das bisherige Preset erneut angewendet,
+höchstens einmal pro Verbindung. Eine alte Statusantwort darf die Freigabe
+für die nächste Verbindung nicht verbrauchen. Während der Wiederherstellung
+unterbleibt der periodische Neustart wegen fehlender Daten. Die Sperre für
+gemeinsam genutzte Zustandsdaten wird während der HTTP-Aufrufe freigegeben.
+
+Ein erneuter Modus 7 ist eine Hypothese. Bei anderen Ursachen für einen
+Vorschauausfall ist keine automatische Behebung zu erwarten. Die Windows-
+Formatauswahl und Probe/Commit bleiben unverändert. Kein Eingriff in
+Kernelmodule, Firmware, Bootloader, Flash-Installation oder Sensorparameter.
+H.264, Mikrofon und ECM bleiben wie in v0.2. Die bekannte Größenabweichung
+bei UVC-Steuerpuffern im Kernel bleibt ebenfalls unverändert.
+
+h4/uvc/h4uvc.log
+• preview: session ... protokolliert Moduswechsel und HTTP-Status.
+• video_pes zählt intern aus dem Transportstrom entnommene Videoeinheiten
+  je Zehnsekundenintervall, auch vor der Freigabe durch den Host. damaged
+  ist die Teilmenge mit erkannten Paketverlusten. Das ist kein Decodertest.
+• UVC_setup_total und commit_total zählen seit Prozessstart an h4uvc
+  gemeldete Anfragen und Commit-Daten. Sie sind kein USB-Mitschnitt.
+• frames queued zählt an V4L2 übergebene Bilder. Empfang und Anzeige unter
+  Windows müssen separat geprüft werden.
+
+Reproduzieren
+Vollständiger Checkout von sgmaethor-hub/hero4-webcam-silver, Stand in
+Quellcode/Commit.txt. Auf Linux amd64 mit Docker, gcc, binutils, Git, curl,
+tar und Python 3 den Befehl scripts/windows/build-preview.sh ausführen.
+Die ZIP enthält die Quellen des Programms, den Build-Aufruf, die
+verwendete Dockerfile-Kopie und FAAD2 2.11.4 als Quellarchiv. Keine Firmware.
+GPL-2.0, siehe LICENSE.txt. Code from FAAD2 is copyright (c) Nero AG, www.nero.com.
+
+Kontrollbuild von h4uvc mit Originalskript und Ubuntu/Linaro GCC 4.7.3
+bytegenau identisch zum Release v1.3.0. ELF32 ARM Little Endian, EABI5,
+Soft-Float-ABI mit NEON, /lib/ld-linux.so.3. Unveränderte Bibliotheken
+libm, libpthread, libc und ld-linux. Neu sind pthread_mutex_lock und
+pthread_mutex_unlock, beide GLIBC_2.4. Alle 68 erforderlichen dynamischen
+Imports sind in den Bibliotheken der Firmware 5.00 vorhanden. Die vier
+optionalen schwachen Symbole sind unverändert. Vier GCC-Warnungen über
+möglicherweise nicht initialisierte Variablen in FAAD2 ps_dec.c sind schon
+beim unveränderten Kontrollbuild vorhanden.
+
+Der Test scripts/windows/test-preview.c prüft die Zustandsübergänge mit
+simulierten Statuswerten, auch bei USB-Trennung während einer Abfrage.
+Keine Prüfung an echter Kamera oder unter Windows. Ein erfolgreicher
+Gerätestart garantiert keinen Videostream in einer bestimmten Anwendung.
