@@ -89,6 +89,17 @@ static pthread_mutex_t preview_lock = PTHREAD_MUTEX_INITIALIZER;
 #define NBUFS 4
 #define HDR_END_OF_FRAME 0x02
 
+#ifdef H4_MJPEG_PATTERN
+#include "pattern.h"
+#define OUTPUT_FORMAT V4L2_PIX_FMT_MJPEG
+#define OUTPUT_NAME "MJPEG test"
+#define VERSION "v0.7 MJPEG TEST"
+#else
+#define OUTPUT_FORMAT V4L2_PIX_FMT_H264
+#define OUTPUT_NAME "H.264"
+#define VERSION "v0.6"
+#endif
+
 static double now_s(void)
 {
 	struct timespec t;
@@ -257,6 +268,9 @@ struct uvc {
 	int need_idr;
 	int switched, first_idr;
 	unsigned long held_idrs;
+#ifdef H4_MJPEG_PATTERN
+	unsigned long pattern_count;
+#endif
 	unsigned long frames, dropped, video_pes, damaged_pes, setups, commits;
 };
 
@@ -299,7 +313,7 @@ static int stream_on(struct uvc *u)
 	int f = u->commit.bFrameIndex;
 	fmt.fmt.pix.width = frames[f].width;
 	fmt.fmt.pix.height = frames[f].height;
-	fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_H264;
+	fmt.fmt.pix.pixelformat = OUTPUT_FORMAT;
 	fmt.fmt.pix.field = V4L2_FIELD_NONE;
 	fmt.fmt.pix.sizeimage = MAX_FRAME;
 	if (ioctl(u->fd, VIDIOC_S_FMT, &fmt) < 0) {
@@ -334,9 +348,12 @@ static int stream_on(struct uvc *u)
 	u->streaming = 1;
 	u->first_idr = 1;
 	u->held_idrs = 0;
+#ifdef H4_MJPEG_PATTERN
+	u->pattern_count = 0;
+#endif
 	u->need_idr = 1;
 	u->frames = u->dropped = 0;
-	say("stream on: H.264 %dx%d, %d buffers of %zu bytes", frames[f].width, frames[f].height, NBUFS, u->len[0]);
+	say("stream on: " OUTPUT_NAME " %dx%d, %d buffers of %zu bytes", frames[f].width, frames[f].height, NBUFS, u->len[0]);
 	return 0;
 }
 
@@ -421,6 +438,7 @@ static void handle_data(struct uvc *u, const struct uvc_request_data *d)
 		u->commits++;
 		u->commit = c;
 		say("commit: starting stream, frame %d", c.bFrameIndex);
+#ifndef H4_MJPEG_PATTERN
 		if (frames[c.bFrameIndex].window != g_window) {
 			char path[24];
 			u->switched = 1;
@@ -431,6 +449,7 @@ static void handle_data(struct uvc *u, const struct uvc_request_data *d)
 			say("window %s -> %d", path, api(path, NULL, 0));
 			restart_stream();
 		}
+#endif
 		stream_on(u);
 	}
 	u->control = 0;
@@ -480,6 +499,36 @@ static void reclaim(struct uvc *u)
 	}
 }
 
+#ifdef H4_MJPEG_PATTERN
+/* Keep the preview PES cadence and the audio path. Only complete embedded
+ * JPEG frames can enter the video queue, never sensor or H.264 bytes. */
+static void queue_frame(struct uvc *u, const uint8_t *es, size_t len, int damaged)
+{
+	unsigned f = u->commit.bFrameIndex;
+	if (!u->streaming || f < 1 || f > NFRAMES)
+		return;
+	reclaim(u);
+	const struct pattern_frame *pic = &patterns[f-1][(u->pattern_count / 15) % 4];
+	for (unsigned i = 0; i < NBUFS; i++) {
+		if (u->queued[i] || !u->mem[i] || pic->length > u->len[i])
+			continue;
+		memcpy(u->mem[i], pic->data, pic->length);
+		struct v4l2_buffer b = {.index = i, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
+					.memory = V4L2_MEMORY_MMAP, .bytesused = pic->length};
+		if (ioctl(u->fd, VIDIOC_QBUF, &b) < 0) {
+			if (!u->dropped)
+				say("MJPEG QBUF: %s", strerror(errno));
+			break;
+		}
+		u->queued[i] = 1;
+		u->frames++;
+		if (++u->pattern_count == 1 || u->pattern_count % 150 == 0)
+			say("MJPEG queued: %dx%d, total=%lu", frames[f].width, frames[f].height, u->pattern_count);
+		return;
+	}
+	u->dropped++;
+}
+#else
 /* Copy an Annex B access unit, rewriting its SPS for low delay (sps.c: the
  * camera's says one reorder frame, so decoders held every frame back by one).
  * Returns the bytes written, 0 if it doesn't fit. */
@@ -591,6 +640,8 @@ static void queue_frame(struct uvc *u, const uint8_t *es, size_t len, int damage
 	u->need_idr = 0;
 	u->frames++;
 }
+
+#endif
 
 /* --- main loop ------------------------------------------------------------- */
 static struct uvc g_uvc;
@@ -806,7 +857,7 @@ int main(int argc, char **argv)
 	int preset = argc > 1 && !strcmp(argv[1], "-p");
 	const char *dev = argc > 1 + preset ? argv[1 + preset] : "/dev/video0";
 	struct uvc *u = &g_uvc;
-	say("HERO4 Windows experimental v0.6");
+	say("HERO4 Windows experimental " VERSION);
 
 	/* The preset blocks for ~6 s, so do it before opening the device. */
 	char status[4096];
@@ -891,7 +942,7 @@ int main(int argc, char **argv)
 			ts_demux_reset(&demux);
 		}
 		if (t >= next_stats) {
-			say("v0.6 preview: video_pes=%lu damaged=%lu UVC_setup_total=%lu commit_total=%lu",
+			say(VERSION " preview: video_pes=%lu damaged=%lu UVC_setup_total=%lu commit_total=%lu",
 			    u->video_pes, u->damaged_pes, u->setups, u->commits);
 			u->video_pes = u->damaged_pes = 0;
 			say("%lu datagrams, %lu frames queued, %lu dropped, %llu video losses%s", datagrams, u->frames,

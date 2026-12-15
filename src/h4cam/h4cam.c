@@ -206,6 +206,49 @@ static const struct UVC_INPUT_HEADER_DESCRIPTOR(1, 1) uvc_input_header = {
 	.bmaControls[0][0]	= 0,
 };
 
+#ifdef H4_MJPEG_PATTERN
+/* Windows application test only. Keep both sizes, timing and interface IDs. */
+static const struct uvc_format_mjpeg uvc_pattern = {
+	.bLength = sizeof(uvc_pattern),
+	.bDescriptorType = USB_DT_CS_INTERFACE,
+	.bDescriptorSubType = UVC_VS_FORMAT_MJPEG,
+	.bFormatIndex = 1,
+	.bNumFrameDescriptors = 2,
+	.bDefaultFrameIndex = 1,
+};
+
+DECLARE_UVC_FRAME_MJPEG(1);
+static const struct UVC_FRAME_MJPEG(1) uvc_pattern_1080 = {
+	.bLength = UVC_DT_FRAME_MJPEG_SIZE(1),
+	.bDescriptorType = USB_DT_CS_INTERFACE,
+	.bDescriptorSubType = UVC_VS_FRAME_MJPEG,
+	.bFrameIndex = 1,
+	.wWidth = cpu_to_le16(1920),
+	.wHeight = cpu_to_le16(1080),
+	.dwMinBitRate = cpu_to_le32(1000000),
+	.dwMaxBitRate = cpu_to_le32(20000000),
+	.dwMaxVideoFrameBufferSize = cpu_to_le32(512 * 1024),
+	.dwDefaultFrameInterval = cpu_to_le32(333667),
+	.bFrameIntervalType = 1,
+	.dwFrameInterval[0] = cpu_to_le32(333667),
+};
+
+static const struct UVC_FRAME_MJPEG(1) uvc_pattern_720 = {
+	.bLength = UVC_DT_FRAME_MJPEG_SIZE(1),
+	.bDescriptorType = USB_DT_CS_INTERFACE,
+	.bDescriptorSubType = UVC_VS_FRAME_MJPEG,
+	.bFrameIndex = 2,
+	.wWidth = cpu_to_le16(1280),
+	.wHeight = cpu_to_le16(720),
+	.dwMinBitRate = cpu_to_le32(1000000),
+	.dwMaxBitRate = cpu_to_le32(20000000),
+	.dwMaxVideoFrameBufferSize = cpu_to_le32(512 * 1024),
+	.dwDefaultFrameInterval = cpu_to_le32(333667),
+	.bFrameIntervalType = 1,
+	.dwFrameInterval[0] = cpu_to_le32(333667),
+};
+
+#else
 static const struct uvc_format_frame_based uvc_format_h264 = {
 	.bLength		= sizeof(struct uvc_format_frame_based),
 	.bDescriptorType	= USB_DT_CS_INTERFACE,
@@ -256,6 +299,8 @@ static const struct uvc_frame_frame_based_1 uvc_frame_h264_720p = {
 	.dwFrameInterval[0]	= cpu_to_le32(333667),
 };
 
+#endif
+
 static const struct uvc_color_matching_descriptor uvc_color_matching = {
 	.bLength		= UVC_DT_COLOR_MATCHING_SIZE,
 	.bDescriptorType	= USB_DT_CS_INTERFACE,
@@ -275,9 +320,15 @@ static const struct uvc_descriptor_header * const uvc_control_cls[] = {
 
 static const struct uvc_descriptor_header * const uvc_streaming_cls[] = {
 	(const struct uvc_descriptor_header *) &uvc_input_header,
+#ifdef H4_MJPEG_PATTERN
+	(const struct uvc_descriptor_header *) &uvc_pattern,
+	(const struct uvc_descriptor_header *) &uvc_pattern_1080,
+	(const struct uvc_descriptor_header *) &uvc_pattern_720,
+#else
 	(const struct uvc_descriptor_header *) &uvc_format_h264,
 	(const struct uvc_descriptor_header *) &uvc_frame_h264_1080p,
 	(const struct uvc_descriptor_header *) &uvc_frame_h264_720p,
+#endif
 	(const struct uvc_descriptor_header *) &uvc_color_matching,
 	NULL,
 };
