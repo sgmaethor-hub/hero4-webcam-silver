@@ -1,0 +1,52 @@
+v0.8 · USB-Video mit dem MJPEG-Testprogramm v0.7 und deaktiviertem UAC1
+
+Fragestellung
+Ein Video-COMMIT zeigt die erfolgreiche Auswahl eines Übertragungsformats.
+Die Meldung MJPEG queued belegt nur, dass V4L2 das Bild angenommen hat.
+Mit vier V4L2-Puffern und vier USB-Anforderungen passen fünf angenommene
+1080p-Testbilder zu einem Stau vor oder während der USB-Übertragung.
+Die JPEGs sind rund 52,6 kB groß. Bei 16.384 Byte je Bulk-Payload einschließlich
+zwei Headerbytes benötigt ein solches Bild vier Anforderungen. Nach dem
+Kopieren des ersten Bildes in diese Anforderungen ist ein Videopuffer
+bereits wieder frei. Das kann vor Abschluss der ersten USB-Anforderung
+geschehen. Die Zahlen allein beweisen keine bestimmte Ursache.
+
+Änderungen
+Nur h4cam.ko wird ersetzt. Im Testprofil ist der Modulparameter mic beim
+üblichen Start auf 0 gesetzt. Die optionale UVC-Statusschnittstelle bleibt
+wie in v0.7 ohne Interrupt-Endpunkt. Auf USB bleiben ECM 0/1 und Video 2/3.
+Ohne das USB-Mikrofon entfällt auch die interne AAC-Verarbeitung in h4uvc.
+Dieser Versuch kann einen Zusammenhang mit dem Audiozweig zeigen. Er trennt
+CPU-Last und USB-Zeitverhalten noch nicht voneinander. Der UDC-Treiber,
+Bildinhalt, Startskripte, Firmware und die USB-Kennung bleiben unverändert.
+
+Protokollierung
+In kernel.log sollte h4cam v0.8 mit mic parameter=0 stehen. Das unveränderte
+h4uvc.log meldet weiterhin v0.7 MJPEG TEST. Die alte H.264-Meldung des Moduls
+v0.7 war ein fester Text. Der Starttext für das neue Profil ist angepasst.
+Die Modulbeschreibung in den ELF-Metadaten entspricht weiterhin dem Original.
+h4 MJPEG USB meldet abgeschlossene Anforderungen mit Controllerstatus 0.
+eof zählt abgeschlossene Payloads mit gesetzter Bildendemarkierung und
+vollständiger Länge. short erfasst abweichende oder zu kurze Transfers.
+Ausgabe nach 1, 4 und jeweils 512 Abschlüssen sowie beim Stoppen des Streams.
+Beim Stoppen werden die Zähler pro Stream zurückgesetzt. Ein Controller-
+Abschluss beweist weder einen vollständigen Empfang noch die Anzeige in
+Windows. Abbrüche beim Neustart und Abziehen sind getrennt zu beurteilen.
+
+Build und Prüfungen
+Git-Stand in Quellcode/Commit.txt. Im vollständigen Git-Checkout auf Linux
+amd64 mit Docker, gcc, binutils, git, curl, tar, unzip und Python 3 mit
+pyelftools 0.32 und unicorn 2.1.4 den Befehl experiments/no-mic/build.sh
+ausführen. Das Skript liest die geprüfte 5.00-Kernelkonfiguration, baut mit
+ARM GCC 4.7.3 unter Trusty gegen den HERO4-Kernelstand
+f30fd5bf6d6c003e8d46836aa0747b22e27497e2 und prüft das Kontrollmodul gegen
+die SHA-256-Summe der veröffentlichten v0.7. Der bekannte Hinweis zu
+Module.symvers beim Modulbau gilt auch für das Kontrollmodul. Exporte,
+Importe, ARM-Attribute und Vermagic werden verglichen. GPL-2.0, siehe LICENSE.txt.
+
+Bei simulierter USB-Bindung unter ARM-Emulation sind die serialisierten
+Video- und ECM-Deskriptoren für FS und HS bytegleich mit v0.7. Konfiguration
+264 statt 363 Byte, vier statt sechs Interfaces. Der Hosttest prüft mit
+AddressSanitizer und UndefinedBehaviorSanitizer den originalen Bulk-Encoder,
+die Bildgrenzen und die Zähler an 320 Testbildern. Dazu werden Warteschlange
+und Abschlüsse simuliert. Kein Hardwaretest. Ergebnisse unter Pruefung.

@@ -1,3 +1,6 @@
+> **HERO4 Silver · MJPEG-Diagnose v0.8 ohne USB-Mikrofon** · [Anleitung und Rückbau](experiments/no-mic/README.txt) · [Technik](experiments/no-mic/Technik.txt)
+> Für eine bereits eingerichtete MJPEG-Testversion v0.7 nur `h4/h4cam.ko` ersetzen. Die Farbbalken bleiben unverändert. Kein Flashen.
+
 > **HERO4 Silver · MJPEG-Testbild v0.7 für Windows-Apps** · [Anleitung und Rückbau](experiments/mjpeg/README.txt) · [Technik](experiments/mjpeg/Technik.txt)
 > Diagnosetest mit synthetischen Farbbalken. Für die echte Kameravorschau beide H.264-Dateien aus der Sicherung oder dem Ordner Rueckbau/h4 zurückkopieren. Kein Firmwareupdate.
 
