@@ -1,0 +1,50 @@
+v0.7 · Diagnosetest zum direkten Kamerazugriff in Windows-Apps
+
+Im H.264-Test mit Teams blieben UVC_setup_total und commit_total bei null.
+Diese Werte zählen an h4uvc übergebene Ereignisse. Eine USB-Enumeration
+oder ein Zugriff auf das Mikrofon löst allein keinen Video-COMMIT aus.
+Die Ursache auf dem PC lässt sich aus einem Kameralog allein nicht bestimmen.
+
+Änderungen
+Nur die mit H4_MJPEG_PATTERN gebaute Variante bietet MJPEG als einziges
+Videoformat an. Die gleichen beiden Auflösungen und das Intervall 333667
+in 100-ns-Einheiten bleiben erhalten. UVC 1.1, Bulk-IN, UAC1, ECM, die
+Processing Unit aus v0.2 und der bestehende Startpfad bleiben bestehen.
+Keine neuen USB-Kennungen. Die Testvariante enthält acht vollständige
+Baseline-JPEGs mit 4:2:2-Abtastung, vier pro Auflösung. Der Marker wechselt
+alle 15 erfolgreich eingereihten Bilder. Das interne Kameravideo gibt nur
+den Takt vor. Der Encoder muss für diese synthetischen Bilder beim Wechsel
+der Auflösung nicht neu gestartet werden. Erfolgt keine Videoanforderung,
+wird nichts eingereiht. Das Mikrofon und die interne Vorschau laufen weiter.
+
+Auswertung
+Der Start des Testprogramms erscheint als v0.7 MJPEG TEST in h4uvc.log.
+UVC_setup_total zählt empfangene Steueranfragen. commit_total zählt
+COMMIT-Vorgänge. MJPEG queued belegt die Übergabe an V4L2. Erst ein in der
+jeweiligen App sichtbarer bewegter Marker bestätigt die Bildausgabe.
+Der Test kann die Eignung von MJPEG für den App-Zugriff zeigen. Er prüft
+keine Echtzeitumwandlung des Kameravideos. Ein schwarzes Bild bei null
+Anfragen kann auch auf App-Berechtigungen, eine Geräteauswahl oder andere
+Einschränkungen des Windows-Aufnahmepfades zurückgehen.
+
+Build und Prüfungen
+Vollständiger Checkout von sgmaethor-hub/hero4-webcam-silver. Git-Stände
+in Quellcode/Commit.txt. Linux amd64, Docker, git, gcc, binutils, curl, tar,
+unzip, Python 3 mit pyelftools 0.32, unicorn 2.1.4 und Pillow. Im Projekt
+experiments/mjpeg/build.sh aufrufen. Das Skript übernimmt die Kernelkonfiguration
+lesend aus dem geprüften GoPro-Archiv und nutzt die HERO4-Linux-Quellen
+f30fd5bf6d6c003e8d46836aa0747b22e27497e2 und ARM GCC 4.7.3 unter Trusty.
+Die JPEG-Testvektoren sind eingecheckt. fixture.py --generate erstellt sie
+für Entwicklungszwecke neu. Der normale Build prüft und verwendet die Dateien
+unverändert. Ohne das Testsymbol bleibt der H.264-Pfad aktiv.
+
+Der Kontrollbuild der H.264-Dateien entspricht den Prüfsummen von v0.2 und
+v0.6. ELF, Modulimporte, Vermagic, Videodev-Modul, ARM-Attribute, Bibliotheken
+und dynamische Importe werden verglichen. Die ARM-Emulation serialisiert
+die Deskriptoren für FS und HS. Die Gerätebindung ist simuliert. Ein Hosttest
+mit AddressSanitizer und UndefinedBehaviorSanitizer prüft 360 Bildübergaben
+an eine simulierte V4L2-Schnittstelle, Fehlerfälle und den Auflösungswechsel.
+Prüfprotokolle unter Pruefung. Der bekannte Hinweis zu Module.symvers und
+vier vorhandene GCC-Warnungen in FAAD2 ps_dec.c betreffen auch den Kontrollbau.
+Keine Aussage über reale USB-Übertragung oder Teams vor dem Gerätetest.
+GPL-2.0, siehe LICENSE.txt. Code from FAAD2 is copyright (c) Nero AG, www.nero.com.

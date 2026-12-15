@@ -1,0 +1,59 @@
+name: HERO4 MJPEG pattern v0.7
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experimental/windows-uvc-v0.7']
+    tags: ['windows-mjpeg-test-v0.7']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Cross-build both pairs, verify MJPEG and emulate ARM descriptors
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install pyelftools==0.32 unicorn==2.1.4 Pillow==11.3.0
+          source .venv/bin/activate
+          experiments/mjpeg/build.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HERO4-Windows-MJPEG-Test-v0.7
+          path: dist/HERO4-Windows-MJPEG-Test-v0.7.zip*
+          if-no-files-found: error
+  prerelease:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver' && github.ref == 'refs/tags/windows-mjpeg-test-v0.7' && github.event_name == 'push'
+    needs: verify
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the ARM executable and attach the SD test kit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NAME: HERO4-Windows-MJPEG-Test-v0.7
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "$NAME"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -q "$NAME.zip"
+          (cd "$NAME" && sha256sum -c SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          **HERO4 Silver · MJPEG-Testbild für Microsoft Teams.** Nur für das bereits eingerichtete SD-System mit modifizierter Firmware 5.00, h4cam.ko v0.2 und h4uvc v0.6.
+
+          **HERO4-Windows-MJPEG-Test-v0.7.zip** entpacken und README.txt lesen. Vorher sichern. Beide Dateien aus Test/h4 übernehmen. Kein Flashen. Es erscheinen bei Erfolg Farbbalken mit beweglichem weißem Feld. Das Mikrofon kann weiterhin echten Ton liefern. Nur lokale Vorschau testen.
+
+          Für das echte H.264-Kamerabild beide Originale wiederherstellen. Das geprüfte Dateipaar liegt auch unter Rueckbau/h4. Diese Version testet den Zugriff der Apps. Die Echtzeitumwandlung des Kamerabilds ist offen.
+
+          [Anleitung und Rückbau](https://github.com/sgmaethor-hub/hero4-webcam-silver/blob/windows-mjpeg-test-v0.7/experiments/mjpeg/README.txt)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME.zip.sha256" --verify-tag \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md

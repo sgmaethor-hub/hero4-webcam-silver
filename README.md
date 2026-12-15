@@ -1,3 +1,6 @@
+> **HERO4 Silver · MJPEG-Testbild v0.7 für Windows-Apps** · [Anleitung und Rückbau](experiments/mjpeg/README.txt) · [Technik](experiments/mjpeg/Technik.txt)
+> Diagnosetest mit synthetischen Farbbalken. Für die echte Kameravorschau beide H.264-Dateien aus der Sicherung oder dem Ordner Rueckbau/h4 zurückkopieren. Kein Firmwareupdate.
+
 > **HERO4 Silver · SD-Test v0.6** · [Anleitung und Rückbau](docs/windows-v06/README.txt) · [Technik und Tests](docs/windows-v06/Technik.txt)
 > 1080p wurde mit der Windows-Vorschau v0.5 und dem SD-Programm v0.3 bestätigt. Dieser Zusatztest prüft den Wechsel zu 720p. Nur `h4/h4uvc` austauschen. Kein Firmwareupdate. Teams bleibt offen.
 
