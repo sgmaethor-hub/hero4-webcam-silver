@@ -35,6 +35,7 @@ docker run --rm --network none -v "$wd:/repo" hero4-live bash -ec '
     experiments/live/samples.sh .
     qemu-arm -cpu cortex-a9 -L "$wd/sysroot" -E LD_BIND_NOW=1 ./codec-test testsrc2.264 blue.264 red.264 2>&1 | tee test.log
     python3 experiments/live/check.py "$wd/sysroot" | tee -a test.log
+    experiments/live/motion.sh 2>&1 | tee -a test.log
     readelf -hAlWdV h4uvc > elf.txt
     sha256sum h4uvc
 )

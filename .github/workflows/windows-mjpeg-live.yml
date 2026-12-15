@@ -46,6 +46,7 @@ jobs:
           sha256sum -c "$NAME.zip.sha256"
           unzip -q "$NAME.zip"
           (cd "$NAME" && sha256sum -c SHA256SUMS.txt)
+          echo "e0f90e4c1dfea657f3b02e0007c0989d2c0248d2b970d3d52041d487909f98bb  $NAME/Test/h4/h4uvc" | sha256sum -c -
           cat > notes.md <<'NOTES'
           **Experimentelles MJPEG-Kamerabild für die lokale Teams-Vorschau.** Erfordert erfolgreiche Farbbalken mit dem Kernelmodul v0.8 ohne USB-Mikrofon. Die GoPro kann jetzt die echte Umgebung zeigen. Die Bildrate ist begrenzt. Der Hardwaretest steht aus.
 

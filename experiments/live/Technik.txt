@@ -45,6 +45,9 @@ synthetische H.264-Einzelbilder in beiden Ausgabegrößen, Farben und
 Bildstruktur, markierte Paketverluste, falsche Quellgröße, Überlänge,
 abgelaufene Bildwiederholung und Zurücksetzen des Streams. V4L2 ist
 simuliert. Die Zeiten in Pruefung/test.log stammen aus der Emulation.
+Zusätzlich prüft motion.sh einen bewegten MPEG-TS-Test mit 120 Bildern
+und 15 Schlüsselbildern pro Auflösung. Der Test zählt unterschiedliche
+Bilder nach erneutem Decodieren der MJPEG-Ausgabe mit FFmpeg.
 Die Firmware und persönliche Protokolle sind nicht im Paket enthalten.
 
 Nachbau

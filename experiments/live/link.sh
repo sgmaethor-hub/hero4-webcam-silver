@@ -3,11 +3,14 @@
 set -euo pipefail
 cd /repo
 ff=ffmpeg-6.1.7
-for app in h4uvc codec-test; do
+for app in h4uvc codec-test motion-test; do
     src=src/h4uvc/h4uvc.c
     opts=(-DH4_CAMERA_BUILD)
     if [[ $app == codec-test ]]; then
         src=experiments/live/test.c
+        opts=(-Wl,--wrap=ioctl)
+    elif [[ $app == motion-test ]]; then
+        src=experiments/live/motion.c
         opts=(-Wl,--wrap=ioctl)
     fi
     arm-linux-gnueabi-gcc -std=gnu99 -O2 -Wall -Werror -Wno-unused-parameter -DH4_MJPEG_LIVE \
