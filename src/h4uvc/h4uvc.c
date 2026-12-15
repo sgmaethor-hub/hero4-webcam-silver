@@ -42,7 +42,9 @@
 #include "preview.h"
 #include "sps.h"
 #include "ts-demux.h"
+#ifndef H4_MJPEG_LIVE
 #include <neaacdec.h>
+#endif
 #include <math.h>
 
 /* --- UVC gadget userspace API (drivers/usb/gadget/uvc.h) ------------------ */
@@ -70,7 +72,7 @@ struct uvc_event {
 
 /* --- configuration ---------------------------------------------------------- */
 #define CAMERA "127.0.0.1"
-#define LOCAL "127.0.0.2"
+#define H4_LOCAL_ADDR "127.0.0.2"
 #define STREAM_PORT 8554
 #define KEEP_ALIVE "_GPHD_:0:0:2:0.000000\n"
 /* UVC frame index (h4cam.c) → size, and the preview window (setting 64) that
@@ -80,7 +82,11 @@ static const struct {
 	int width, height, window;
 } frames[] = {{0, 0, 0}, {1920, 1080, 0}, {1280, 720, 7}};
 #define NFRAMES 2
+#ifdef H4_MJPEG_LIVE
+static int g_window = 7; /* 720p source for both output sizes */
+#else
 static int g_window; /* setting 64 asked for last */
+#endif
 static struct preview_state preview;
 static pthread_mutex_t preview_lock = PTHREAD_MUTEX_INITIALIZER;
 #define FRAME_INTERVAL 333667 /* 100 ns units, 29.97 fps */
@@ -89,7 +95,11 @@ static pthread_mutex_t preview_lock = PTHREAD_MUTEX_INITIALIZER;
 #define NBUFS 4
 #define HDR_END_OF_FRAME 0x02
 
-#ifdef H4_MJPEG_PATTERN
+#ifdef H4_MJPEG_LIVE
+#define OUTPUT_FORMAT V4L2_PIX_FMT_MJPEG
+#define OUTPUT_NAME "MJPEG live"
+#define VERSION "v0.9 MJPEG LIVE"
+#elif defined(H4_MJPEG_PATTERN)
 #include "pattern.h"
 #define OUTPUT_FORMAT V4L2_PIX_FMT_MJPEG
 #define OUTPUT_NAME "MJPEG test"
@@ -123,13 +133,13 @@ static void say(const char *fmt, ...)
 
 /* --- camera HTTP API ------------------------------------------------------- */
 
-/* GET /gp/gpControl<path> from LOCAL; returns the HTTP status, 0 on failure. */
+/* GET /gp/gpControl<path> from H4_LOCAL_ADDR; returns the HTTP status, 0 on failure. */
 static int api(const char *path, char *body, size_t body_size)
 {
 	int fd = socket(AF_INET, SOCK_STREAM, 0), status = 0;
 	struct sockaddr_in src = {.sin_family = AF_INET}, dst = {.sin_family = AF_INET, .sin_port = htons(80)};
 	struct timeval tv = {.tv_sec = 8};
-	inet_pton(AF_INET, LOCAL, &src.sin_addr);
+	inet_pton(AF_INET, H4_LOCAL_ADDR, &src.sin_addr);
 	inet_pton(AF_INET, CAMERA, &dst.sin_addr);
 	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
@@ -290,6 +300,10 @@ static void fill_control(struct uvc_streaming_control *c)
 	c->bMaxVersion = 1;
 }
 
+#ifdef H4_MJPEG_LIVE
+#include "live.h"
+#endif
+
 static void stream_off(struct uvc *u)
 {
 	if (!u->streaming)
@@ -303,6 +317,10 @@ static void stream_off(struct uvc *u)
 	struct v4l2_requestbuffers rb = {.count = 0, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT, .memory = V4L2_MEMORY_MMAP};
 	ioctl(u->fd, VIDIOC_REQBUFS, &rb);
 	u->streaming = 0;
+#ifdef H4_MJPEG_LIVE
+	live_stats();
+	live_reset(0);
+#endif
 	say("stream off");
 }
 
@@ -346,6 +364,9 @@ static int stream_on(struct uvc *u)
 		return -1;
 	}
 	u->streaming = 1;
+#ifdef H4_MJPEG_LIVE
+	live_reset(frames[f].width);
+#endif
 	u->first_idr = 1;
 	u->held_idrs = 0;
 #ifdef H4_MJPEG_PATTERN
@@ -438,7 +459,7 @@ static void handle_data(struct uvc *u, const struct uvc_request_data *d)
 		u->commits++;
 		u->commit = c;
 		say("commit: starting stream, frame %d", c.bFrameIndex);
-#ifndef H4_MJPEG_PATTERN
+#if !defined(H4_MJPEG_PATTERN) && !defined(H4_MJPEG_LIVE)
 		if (frames[c.bFrameIndex].window != g_window) {
 			char path[24];
 			u->switched = 1;
@@ -499,7 +520,59 @@ static void reclaim(struct uvc *u)
 	}
 }
 
-#ifdef H4_MJPEG_PATTERN
+#ifdef H4_MJPEG_LIVE
+static void queue_frame(struct uvc *u, const uint8_t *es, size_t len, int damaged)
+{
+	if (!u->streaming)
+		return;
+	reclaim(u);
+	unsigned i;
+	for (i = 0; i < NBUFS && (u->queued[i] || !u->mem[i]); i++)
+		;
+	if (i == NBUFS) {
+		u->dropped++;
+		return;
+	}
+
+	unsigned w = 0, h = 0;
+	int key = !damaged && len <= MAX_FRAME && idr_size(es, len, &w, &h);
+	pthread_mutex_lock(&live.lock);
+	if (key && (w != 1280 || h != 720)) {
+		if (++live.rejected <= 2)
+			say("live: waiting for 1280x720, saw %ux%u", w, h);
+	} else if (key && !live.busy && !live.failed) {
+		memcpy(live.input, es, len);
+		memset(live.input + len, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+		live.length = len;
+		live.job_epoch = live.epoch;
+		live.submitted++;
+		live.busy = 1;
+		pthread_cond_signal(&live.ready);
+	} else if (key) {
+		live.skipped++;
+	}
+	/* Repeat only the latest fresh JPEG. Thin out duplicates if the
+	 * compressed image would exceed the nominal 20 Mbit/s budget. */
+	size_t n = live.bytes;
+	unsigned stride = (n + 81919) / 81920;
+	if (!n || n > u->len[i] || now_s()-live.stamp > 1.5 || u->video_pes % stride) {
+		pthread_mutex_unlock(&live.lock);
+		return;
+	}
+	memcpy(u->mem[i], live.jpeg[live.front], n);
+	pthread_mutex_unlock(&live.lock);
+	struct v4l2_buffer b = {.index = i, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
+		.memory = V4L2_MEMORY_MMAP, .bytesused = n};
+	if (ioctl(u->fd, VIDIOC_QBUF, &b) < 0) {
+		if (!u->dropped++)
+			say("live QBUF: %s", strerror(errno));
+		return;
+	}
+	u->queued[i] = 1;
+	u->frames++;
+	live.sent++;
+}
+#elif defined(H4_MJPEG_PATTERN)
 /* Keep the preview PES cadence and the audio path. Only complete embedded
  * JPEG frames can enter the video queue, never sensor or H.264 bytes. */
 static void queue_frame(struct uvc *u, const uint8_t *es, size_t len, int damaged)
@@ -646,6 +719,7 @@ static void queue_frame(struct uvc *u, const uint8_t *es, size_t len, int damage
 /* --- main loop ------------------------------------------------------------- */
 static struct uvc g_uvc;
 
+#ifndef H4_MJPEG_LIVE
 /* --- microphone ------------------------------------------------------------
  * The preview carries AAC-LC (ADTS) audio. With h4cam's microphone (mic=1), decode
  * it and write 48 kHz stereo s16 to /dev/h4mic; the gadget paces it out to the
@@ -798,6 +872,8 @@ static void mic_audio(const uint8_t *es, size_t len)
 	}
 }
 
+#endif
+
 static void on_pes(void *opaque, enum ts_stream st, const uint8_t *es, size_t len, uint64_t t, int64_t pts,
 		   bool damaged)
 {
@@ -806,8 +882,11 @@ static void on_pes(void *opaque, enum ts_stream st, const uint8_t *es, size_t le
 		u->video_pes++;
 		u->damaged_pes += damaged;
 		queue_frame(u, es, len, damaged);
-	} else if (st == TS_AUDIO)
+	}
+#ifndef H4_MJPEG_LIVE
+	else if (st == TS_AUDIO)
 		mic_audio(es, len);
+#endif
 }
 
 /* Camera status poll, on its own thread: an HTTP request takes up to ~200 ms,
@@ -894,9 +973,17 @@ int main(int argc, char **argv)
 			say("SUBSCRIBE_EVENT %u: %s", i, strerror(errno));
 	}
 	say("%s open, waiting for the host", dev);
+#ifdef H4_MJPEG_LIVE
+	pthread_t worker;
+	if (pthread_create(&worker, NULL, live_worker, NULL)) {
+		say("live worker unavailable");
+		return 1;
+	}
+#else
 	mic.fd = open("/dev/h4mic", O_RDWR | O_NONBLOCK);
 	if (mic.fd >= 0)
 		say("microphone: /dev/h4mic");
+#endif
 
 	/* A raw socket sees a copy of every incoming UDP datagram, IP header included. */
 	int rx = socket(AF_INET, SOCK_RAW, IPPROTO_UDP);
@@ -908,7 +995,7 @@ int main(int argc, char **argv)
 	setsockopt(rx, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 	int ka = socket(AF_INET, SOCK_DGRAM, 0);
 	struct in_addr local;
-	inet_pton(AF_INET, LOCAL, &local);
+	inet_pton(AF_INET, H4_LOCAL_ADDR, &local);
 	struct sockaddr_in cam = {.sin_family = AF_INET, .sin_port = htons(STREAM_PORT)};
 	inet_pton(AF_INET, CAMERA, &cam.sin_addr);
 
@@ -947,6 +1034,10 @@ int main(int argc, char **argv)
 			u->video_pes = u->damaged_pes = 0;
 			say("%lu datagrams, %lu frames queued, %lu dropped, %llu video losses%s", datagrams, u->frames,
 				    u->dropped, (unsigned long long)demux.s[TS_VIDEO].lost, u->streaming ? "" : " (not streaming)");
+#ifdef H4_MJPEG_LIVE
+			if (u->streaming)
+				live_stats();
+#else
 			if (mic.fd >= 0)
 				say("mic: %lu frames in %lu PES (longest gap %.0f ms), %lu decode errors, peak %.0f dBFS, "
 				    "resample %+.3f%%", mic.frames, mic.pes, mic.max_gap * 1000, mic.errors,
@@ -954,6 +1045,7 @@ int main(int argc, char **argv)
 			mic.frames = mic.errors = mic.pes = 0;
 			mic.peak = 0;
 			mic.max_gap = 0;
+#endif
 			datagrams = 0;
 			u->frames = u->dropped = 0;
 			demux.s[TS_VIDEO].lost = 0;
@@ -968,7 +1060,7 @@ int main(int argc, char **argv)
 		if (!(p[1].revents & POLLIN))
 			continue;
 		ssize_t got = recv(rx, d, sizeof(d), 0);
-		/* IP header (to LOCAL), UDP header (to STREAM_PORT), then gpStream's datagram. */
+		/* IP header (to H4_LOCAL_ADDR), UDP header (to STREAM_PORT), then gpStream's datagram. */
 		if (got < 28)
 			continue;
 		size_t ihl = (size_t)(d[0] & 0x0f) * 4;
