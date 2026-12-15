@@ -1,0 +1,57 @@
+name: HERO4 MJPEG live v0.9
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experimental/windows-uvc-v0.9']
+    tags: ['windows-mjpeg-live-v0.9']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Cross-build h4uvc, emulate the ARM conversion and inspect JPEG output
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user ffmpeg python3-pil
+          export PATH="/usr/bin:$PATH"
+          experiments/live/build.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HERO4-Windows-MJPEG-Live-v0.9
+          path: dist/HERO4-Windows-MJPEG-Live-v0.9.zip*
+          if-no-files-found: error
+  prerelease:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver' && github.ref == 'refs/tags/windows-mjpeg-live-v0.9' && github.event_name == 'push'
+    needs: verify
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the live executable and rollback and attach the SD test kit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NAME: HERO4-Windows-MJPEG-Live-v0.9
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "$NAME"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -q "$NAME.zip"
+          (cd "$NAME" && sha256sum -c SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          **Experimentelles MJPEG-Kamerabild für die lokale Teams-Vorschau.** Erfordert erfolgreiche Farbbalken mit dem Kernelmodul v0.8 ohne USB-Mikrofon. Die GoPro kann jetzt die echte Umgebung zeigen. Die Bildrate ist begrenzt. Der Hardwaretest steht aus.
+
+          **HERO4-Windows-MJPEG-Live-v0.9.zip** entpacken und README.txt lesen. SD-Karte sichern und nur Test/h4/h4uvc in den vorhandenen Ordner h4 kopieren. h4cam.ko aus v0.8 behalten. Kein Firmwareupdate. Für den Rückbau Rueckbau/h4/h4uvc verwenden.
+
+          [Anleitung und Rückbau](https://github.com/sgmaethor-hub/hero4-webcam-silver/blob/windows-mjpeg-live-v0.9/experiments/live/README.txt)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME.zip.sha256" --verify-tag \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md

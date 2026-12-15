@@ -1,3 +1,6 @@
+> **HERO4 Silver · MJPEG-Liveversuch v0.9 für Teams** · [Anleitung und Rückbau](experiments/live/README.txt) · [Technik](experiments/live/Technik.txt)
+> Nach dem erfolgreichen Balkentest v0.8 nur `h4/h4uvc` ersetzen. Echtes Vorschauvideo aus 720p-Schlüsselbildern mit geringer Bildrate. USB-Mikrofon bleibt aus. Hardwaretest für v0.9 steht aus.
+
 > **HERO4 Silver · MJPEG-Diagnose v0.8 ohne USB-Mikrofon** · [Anleitung und Rückbau](experiments/no-mic/README.txt) · [Technik](experiments/no-mic/Technik.txt)
 > Für eine bereits eingerichtete MJPEG-Testversion v0.7 nur `h4/h4cam.ko` ersetzen. Die Farbbalken bleiben unverändert. Kein Flashen.
 

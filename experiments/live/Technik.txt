@@ -1,0 +1,65 @@
+Änderungen in v0.9 gegenüber dem MJPEG-Balkentest ohne Mikrofon
+
+Nur h4uvc wird ausgetauscht. USB-Deskriptoren und Kernelmodule bleiben
+auf v0.8. Keine Änderung an Bootloader, Flash, Sensorcode, Startskripten,
+Ethernet oder Shell. Die bekannte Vorschau verwendet für beide USB-Größen
+das 720p-Fenster (Setting 64 = 7) der Kamera. h4/res bleibt 8.
+
+H4_MJPEG_LIVE verwendet den vorhandenen lokalen MPEG-TS-Empfänger.
+Ein separater Thread decodiert vollständige, als unbeschädigt markierte
+H.264-Schlüsselbilder mit SPS und PPS. Maximal ein Auftrag ist aktiv.
+Weitere Schlüsselbilder können entfallen. Kein Dekodieren der Tonspur.
+FFmpeg decodiert 1280 × 720 ohne Deblocking. libjpeg-turbo erzeugt
+Baseline-JPEG in 4:2:2, bei 1920 × 1080 zeilenweise hochskaliert.
+Jeder JPEG-Zielpuffer hat eine feste Grenze von 512 KiB. Bei USB-Wechsel
+werden alte Ergebnisse verworfen. Ein fertiges Bild wird höchstens
+1,5 Sekunden lang wiederholt, bei großen Bildern seltener. Die App kann
+danach das letzte Bild weiter anzeigen. Bei einem Schlüsselbild pro acht
+Vorschaubildern sind rechnerisch ca. 3,75 neue Bilder/s möglich.
+Die beworbenen 29,97 fps sind keine Zusage für die Bewegung im Bild.
+
+Diagnose in h4uvc.log
+v0.9 MJPEG LIVE kennzeichnet das neue Programm. commit_total zählt
+die Startanforderungen. submitted zählt an den Decoder gegebene Bilder,
+new die neuen JPEGs, busy_skip die übersprungenen Schlüsselbilder,
+rejected falsche Quellgrößen, errors fehlgeschlagene Umwandlungen.
+USB_queued enthält Wiederholungen und zählt nur die Übergaben an V4L2.
+Die Live-Zähler beginnen pro Stream neu. codec_ms ist die Laufzeit
+einer Umwandlung. In kernel.log steht eof für abgeschlossene USB-Anfragen
+mit Bildende. Die sichtbare Bewegung in Teams muss separat geprüft werden.
+
+Prüfungen und Grenzen
+v0.8 hat Farbbalken in Teams angezeigt. Der Anteil der Audiofunktion am
+früheren Fehler ist ungeklärt. Die Kamera hat einen einzelnen Linux-Kern
+und wenig RAM. Rechenzeit, Speicherbedarf, Erwärmung, reales H.264-Material,
+USB-Verhalten und Stabilität von v0.9 in Teams sind am Gerät zu prüfen.
+Vorab lief der ARM-Test unter QEMU Cortex-A9 mit den Laufzeitbibliotheken
+aus Firmware 5.00. Alle 119 erforderlichen dynamischen Symbole waren
+vorhanden. Das Programm startete bis zum erwarteten Fehler beim Öffnen
+eines nicht vorhandenen Videogeräts. Für diese lokale Prüfung galt
+SHA-256 von h4uvc
+e0f90e4c1dfea657f3b02e0007c0989d2c0248d2b970d3d52041d487909f98bb
+
+Der CI-Test nutzt die ARM-Bibliotheken der Cross-Toolchain. Er prüft
+synthetische H.264-Einzelbilder in beiden Ausgabegrößen, Farben und
+Bildstruktur, markierte Paketverluste, falsche Quellgröße, Überlänge,
+abgelaufene Bildwiederholung und Zurücksetzen des Streams. V4L2 ist
+simuliert. Die Zeiten in Pruefung/test.log stammen aus der Emulation.
+Die Firmware und persönliche Protokolle sind nicht im Paket enthalten.
+
+Nachbau
+Vollständiger Checkout von sgmaethor-hub/hero4-webcam-silver, Stand in
+Quellcode/Commit.txt. Ubuntu 24.04 amd64, Docker, git, binutils, curl,
+tar, FFmpeg mit libx264, qemu-user und Python 3 mit Pillow. Im Hauptordner
+experiments/live/build.sh aufrufen. Das Skript baut HEAD und prüft die
+Downloads. Trusty, ARM GCC 4.7.3, ARMv7-A NEON, EABI5 softfp. Statisch
+eingebundene Bibliotheken und Quellen im Ordner Quellcode. Die Skripte
+codecs.sh und link.sh ermöglichen den erneuten Bau im Container unter
+/repo mit entpackten Quellarchiven. Der Rückbau entspricht h4uvc aus
+dem Paket v0.7 mit den zugehörigen Quellen unter Quellcode/Rueckbau.
+
+GPL-2.0 siehe LICENSE.txt. FFmpeg 6.1.7 LGPL-2.1 oder später.
+libjpeg-turbo 2.1.5.1 siehe Lizenzen.
+This software is based in part on the work of the Independent JPEG Group.
+Rückbauprogramm v0.7 enthält FAAD2.
+Code from FAAD2 is copyright (c) Nero AG, www.nero.com.
