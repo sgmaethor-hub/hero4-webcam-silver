@@ -94,8 +94,8 @@ class Builder:
             yield p
         raise ValueError('descriptor list not terminated')
 
-    def serialize(self, speed):
-        # Simulate the UDC's runtime assignments in the six-interface case.
+    def serialize(self, speed, with_mic=True):
+        # Simulate the UDC assignments with the optional status endpoint disabled.
         def set_byte(name, offset, value):
             self.write(self.symbol[name] + offset, bytes([value]))
 
@@ -113,7 +113,8 @@ class Builder:
             ('mic_ac_intf', 8, 12), ('mic_as_alt0', 2, 5), ('mic_as_alt1', 2, 5),
             ('mic_ac_header', 8, 5), ('mic_'+speed+'_ep', 2, 0x85)
         ]:
-            set_byte(name, pos, value)
+            if with_mic or not name.startswith("mic_"):
+                set_byte(name, pos, value)
         for i, kind in enumerate(['control'] * 2 + ['streaming'] * 3):
             self.put(DEVICE + 3428 + 4*i, self.symbol['uvc_'+kind+'_cls'])
         self.put(DEVICE + 3464, 3)
@@ -127,12 +128,12 @@ class Builder:
             cursor += self.read(p, 1)[0]
         assert cursor == HEAP + self.alloc and self.read(cursor, 16) == b'\xa5' * 16
         ecm = list(self.pointers(self.symbol['ecm_'+speed+'_function']))
-        mic = list(self.pointers(self.symbol['mic_'+speed+'_descs']))
-        assert (len(ecm), len(mic)) == (10, 11)
+        mic = list(self.pointers(self.symbol['mic_'+speed+'_descs'])) if with_mic else []
+        assert (len(ecm), len(mic)) == (10, 11 if with_mic else 0)
         for i, p in enumerate(ecm + video + mic + [0]):
             self.put(LIST + i*4, p)
         # Equivalent to composite.c config_buf for a single configuration.
-        self.write(CONFIG, bytes([9, 2, 0, 0, 6, 1, 4, 0x40, 1]))
+        self.write(CONFIG, bytes([9, 2, 0, 0, 6 if with_mic else 4, 1, 4, 0x40, 1]))
         total = self.call('usb_gadget_config_buf', CONFIG, OUT, 1024, LIST)
         assert 0 < total < 1024
         return bytes(self.read(OUT, total))

@@ -1,0 +1,59 @@
+name: HERO4 MJPEG without microphone v0.8
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experimental/windows-uvc-v0.8']
+    tags: ['windows-mjpeg-nomic-v0.8']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Cross-build both modules, verify MJPEG and emulate ARM descriptors
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install pyelftools==0.32 unicorn==2.1.4
+          source .venv/bin/activate
+          experiments/no-mic/build.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HERO4-Windows-MJPEG-NoMic-v0.8
+          path: dist/HERO4-Windows-MJPEG-NoMic-v0.8.zip*
+          if-no-files-found: error
+  prerelease:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver' && github.ref == 'refs/tags/windows-mjpeg-nomic-v0.8' && github.event_name == 'push'
+    needs: verify
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify both modules and attach the SD test kit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NAME: HERO4-Windows-MJPEG-NoMic-v0.8
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "$NAME"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -q "$NAME.zip"
+          (cd "$NAME" && sha256sum -c SHA256SUMS.txt)
+          cat > notes.md <<'NOTES'
+          **MJPEG-Farbbalken ohne USB-Mikrofon.** Dieser SD-Test erfordert die bereits laufende MJPEG-Version v0.7. Kein Firmwareupdate. Nur für die lokale Vorschau.
+
+          **HERO4-Windows-MJPEG-NoMic-v0.8.zip** entpacken, README.txt lesen, bisherige Dateien sichern und nur Test/h4/h4cam.ko austauschen. Das bisherige Programm h4uvc aus v0.7 bleibt auf der Karte. Audio ist beim normalen Start deaktiviert. Es werden ausschließlich Testbilder angeboten.
+
+          Rueckbau/h4/h4cam.ko stellt den MJPEG-Test v0.7 mit Mikrofon wieder her. Für das echte H.264-Kamerabild werden beide Dateien aus dem Ordner Rueckbau/h4 des Pakets v0.7 benötigt.
+
+          [Anleitung und Rückbau](https://github.com/sgmaethor-hub/hero4-webcam-silver/blob/windows-mjpeg-nomic-v0.8/experiments/no-mic/README.txt)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME.zip.sha256" --verify-tag \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md

@@ -160,6 +160,37 @@ uvc_video_encode_isoc(struct usb_request *req, struct uvc_video *video,
  * application can queue a buffer. The flag will then cleared, and the ioctl
  * handler will restart the video stream.
  */
+#ifdef H4_MJPEG_NO_AUDIO
+/* A V4L2 buffer is recycled as soon as its bytes have been copied to
+ * usb_requests. Count only controller completions with status zero here.
+ * Each bulk request holds one payload, including its two-byte UVC header.
+ * These are controller statistics, not an acknowledgement by Windows. */
+static void h4_bulk_trace(struct uvc_video *video, const struct usb_request *req)
+{
+	struct uvc_device *dev = container_of(video, struct uvc_device, video);
+	unsigned long flags;
+	unsigned int done, ends, short_count;
+
+	spin_lock_irqsave(&video->req_lock, flags);
+	if (req) {
+		dev->bulk_complete++;
+		if (req->actual != req->length || req->actual < 2)
+			dev->bulk_short++;
+		else if (((const u8 *)req->buf)[1] & UVC_STREAM_EOF)
+			dev->bulk_eof++;
+	}
+	done = dev->bulk_complete;
+	ends = dev->bulk_eof;
+	short_count = dev->bulk_short;
+	if (!req)
+		dev->bulk_complete = dev->bulk_eof = dev->bulk_short = 0;
+	spin_unlock_irqrestore(&video->req_lock, flags);
+	if (!req || done == 1 || done == 4 || !(done % 512))
+		printk(KERN_INFO "h4 MJPEG %s: completions=%u eof=%u short=%u\n",
+		       req ? "USB" : "stop", done, ends, short_count);
+}
+#endif
+
 static void
 uvc_video_complete(struct usb_ep *ep, struct usb_request *req)
 {
@@ -170,6 +201,9 @@ uvc_video_complete(struct usb_ep *ep, struct usb_request *req)
 
 	switch (req->status) {
 	case 0:
+#ifdef H4_MJPEG_NO_AUDIO
+		h4_bulk_trace(video, req);
+#endif
 		break;
 
 	case -ESHUTDOWN:
@@ -349,6 +383,10 @@ uvc_video_enable(struct uvc_video *video, int enable)
 		for (i = 0; i < UVC_NUM_REQUESTS; ++i)
 			usb_ep_dequeue(video->ep, video->req[i]);
 
+#ifdef H4_MJPEG_NO_AUDIO
+		if (video->req_size)
+			h4_bulk_trace(video, NULL);
+#endif
 		uvc_video_free_requests(video);
 		uvc_queue_enable(&video->queue, 0);
 		return 0;

@@ -338,7 +338,12 @@ static const struct uvc_descriptor_header * const uvc_streaming_cls[] = {
  */
 static u8 hostaddr[ETH_ALEN];
 
+#ifdef H4_MJPEG_NO_AUDIO
+/* SD diagnostic. Keep the optional status endpoint off as in v0.7. */
+static bool mic;
+#else
 static bool mic = true;
+#endif
 module_param(mic, bool, S_IRUGO);
 MODULE_PARM_DESC(mic, "add the UAC1 microphone (needs the patched UDC driver)");
 
@@ -359,7 +364,11 @@ static int __init h4cam_config_bind(struct usb_configuration *c)
 		} else
 			INFO(c->cdev, "no microphone: the UDC driver isn't the patched one (ambarella_udc_h4.ko)\n");
 	}
+#ifdef H4_MJPEG_NO_AUDIO
+	uvc_status_ep = false;
+#else
 	uvc_status_ep = !with_mic;
+#endif
 	ret = uvc_bind_config(c, uvc_control_cls, uvc_control_cls, uvc_streaming_cls, uvc_streaming_cls,
 			      uvc_streaming_cls);
 	if (ret < 0)
@@ -398,7 +407,11 @@ static int __init h4cam_bind(struct usb_composite_dev *cdev)
 	if (ret < 0)
 		goto error;
 	usb_composite_overwrite_options(cdev, &coverwrite);
+#ifdef H4_MJPEG_NO_AUDIO
+	INFO(cdev, "h4cam v0.8: MJPEG test + ECM, mic parameter=%u\n", (unsigned)mic);
+#else
 	INFO(cdev, "h4cam: UVC H.264 + CDC ECM\n");
+#endif
 	return 0;
 
 error:

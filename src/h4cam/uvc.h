@@ -171,6 +171,10 @@ struct uvc_device
 	/* Events */
 	unsigned int event_length;
 	unsigned int event_setup_out : 1;
+#ifdef H4_MJPEG_NO_AUDIO
+	/* Append diagnostics without changing any existing member offsets. */
+	unsigned int bulk_complete, bulk_eof, bulk_short;
+#endif
 };
 
 static inline struct uvc_device *to_uvc(struct usb_function *f)
