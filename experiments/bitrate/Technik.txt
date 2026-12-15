@@ -1,0 +1,38 @@
+Versuch v0.9a · einzige Variable ist die interne H.264-Zielbitrate
+
+Die Kamera liefert mit v0.9 ein echtes Bild in der Teams-Vorschau.
+Die Anwendung erhält MJPEG über USB. Das Kameraprogramm wiederholt
+verfügbare JPEGs und überspringt Schlüsselbilder, wenn der Decoder und
+der JPEG-Encoder noch beschäftigt sind. Eine hohe Übertragungsrate kann
+deshalb mit wenigen neuen Bildern pro Sekunde einhergehen.
+
+h4/bitrate enthält die ASCII-Ziffern 2400000 mit einem LF. Das vorhandene
+uvc_run.sh der Version 1.3.0 übergibt die Zahl als H4UVC_BITRATE an h4uvc.
+Beim Start muss in h4uvc.log weiterhin v0.9 MJPEG LIVE und in der
+preset-Zeile /setting/62/2400000 stehen. Dies zeigt den angeforderten Wert.
+Die Zahl der empfangenen Datagramme ist ein zusätzlicher Anhaltspunkt für
+die tatsächlich verarbeitete Datenmenge. Das 720p-Fenster /setting/64/7
+und die JPEG-Kompression bleiben unverändert.
+
+Für den Vergleich denselben USB-Modus verwenden, möglichst 1280 × 720.
+Aus zwei live-stats-Zeilen desselben Streams die Differenz von new durch
+die Zeitdifferenz in Sekunden teilen. USB_queued enthält Wiederholungen.
+busy_skip zählt wegen ausgelasteter Verarbeitung ausgelassene Schlüsselbilder.
+Codec-Fehler, beschädigte Eingaben und Videoverluste gesondert vergleichen.
+Eine neue USB-Aushandlung kann die Zähler zurücksetzen.
+
+Validierung
+Der Konfigurationstest verwendet den Optionsblock aus dem geprüften
+Startskript sowie das veröffentlichte ARM-Programm v0.9 unter QEMU.
+Getestet werden 2400000, explizit 8000000 und der Start ohne bitrate.
+Ein nur für die Emulation geladener Testadapter blockiert die HTTP-Anbindung.
+Der Test endet vor der Nutzung eines Videogeräts. Weder der Adapter noch
+ein ausführbares Programm sind Teil des Pakets. Der echte Kameratest mit
+2,4 Mbit/s steht aus. Die Bildrate hängt vom Motiv und der Auslastung ab.
+
+Basis und Prüfsummen
+https://github.com/sgmaethor-hub/hero4-webcam-silver/releases/tag/windows-mjpeg-live-v0.9
+h4uvc v0.9
+e0f90e4c1dfea657f3b02e0007c0989d2c0248d2b970d3d52041d487909f98bb
+h4cam.ko v0.8
+f64ed64a042657cfa03501d1e7c97170a98c8080af09145cb6f531ad60b2e3e7

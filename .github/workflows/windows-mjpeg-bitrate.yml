@@ -1,0 +1,68 @@
+name: HERO4 MJPEG bitrate comparison v0.9a
+on:
+  workflow_dispatch:
+  push:
+    branches: ['experimental/windows-uvc-v0.9a']
+    tags: ['windows-mjpeg-bitrate-v0.9a']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check startup and rollback with the published ARM executable
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user gcc-arm-linux-gnueabi libc6-dev-armel-cross
+          mkdir -p build
+          curl -fsSL --retry 3 https://github.com/sgmaethor-hub/hero4-webcam-silver/releases/download/windows-mjpeg-live-v0.9/HERO4-Windows-MJPEG-Live-v0.9.zip -o build/base.zip
+          echo "058c90ddf3555be5e11d0cacdfe403ec7d54d8d42d7576aed952a00246ebce0e  build/base.zip" | sha256sum -c -
+          unzip -p build/base.zip '*/Test/h4/h4uvc' > build/h4uvc
+          chmod +x build/h4uvc
+          export H4_SYSROOT=/usr/arm-linux-gnueabi H4_MOCK="$PWD/build/mock.so" LC_ALL=C
+          arm-linux-gnueabi-gcc -shared -fPIC -o "$H4_MOCK" experiments/bitrate/mock.c
+          experiments/bitrate/verify.sh build/h4uvc
+          python3 experiments/bitrate/package.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HERO4-Windows-MJPEG-Bitrate-v0.9a
+          path: dist/HERO4-Windows-MJPEG-Bitrate-v0.9a.zip*
+          if-no-files-found: error
+  prerelease:
+    if: github.repository == 'sgmaethor-hub/hero4-webcam-silver' && github.ref == 'refs/tags/windows-mjpeg-bitrate-v0.9a' && github.event_name == 'push'
+    needs: verify
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify and publish configuration files
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NAME: HERO4-Windows-MJPEG-Bitrate-v0.9a
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "$NAME"
+          sha256sum -c "$NAME.zip.sha256"
+          unzip -q "$NAME.zip"
+          (cd "$NAME" && sha256sum -c SHA256SUMS.txt)
+          echo "f5665bd21d8b17fa46032b5efc39e64921ccebdee72699e09266b881ed3a66c7  $NAME.zip" | sha256sum -c -
+          cat > notes.md <<'NOTES'
+          **Optionaler Vergleich für ein bereits sichtbares MJPEG-Bild mit v0.9 in Teams.** Die interne H.264-Vorschau wird mit 2,4 Mbit/s angefordert. Ob sich das Bild damit häufiger aktualisiert, ist noch offen.
+
+          ZIP entpacken und README.txt lesen. Nur Test/h4/bitrate in den vorhandenen Ordner h4 der SD-Karte kopieren. Eine vorhandene bitrate vorher sichern. h4uvc aus v0.9 und h4cam.ko aus v0.8 bleiben unverändert. Kein Firmwareupdate.
+
+          Für den Rückbau die neu hinzugefügte Datei entfernen oder die gesicherte Originaldatei wiederherstellen.
+
+          [Anleitung und Rückbau](https://github.com/sgmaethor-hub/hero4-webcam-silver/blob/windows-mjpeg-bitrate-v0.9a/experiments/bitrate/README.txt)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "$NAME.zip" "$NAME.zip.sha256" --verify-tag \
+            --prerelease --latest=false --title "$NAME" --notes-file notes.md
